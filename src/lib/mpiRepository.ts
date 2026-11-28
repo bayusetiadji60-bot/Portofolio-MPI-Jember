@@ -2,7 +2,6 @@ import {
   collection,
   deleteDoc,
   doc,
-  getDoc,
   getDocs,
   onSnapshot,
   orderBy,
@@ -17,7 +16,6 @@ import {
 import { db, handleFirestoreError, OperationType } from './firebase';
 import { sanitizeExternalUrl, sanitizePreviewUrl } from './mpiUtils';
 import {
-  AdminUser,
   MpiCategory,
   MpiWork,
   PRIMARY_ADMIN_EMAIL,
@@ -142,35 +140,7 @@ export function subscribeWorkStats(
 
 export async function checkIsUserAdmin(email: string | null | undefined, emailVerified: boolean): Promise<boolean> {
   if (!email || !emailVerified) return false;
-  if (email.toLowerCase() === PRIMARY_ADMIN_EMAIL.toLowerCase()) return true;
-  const path = `admins/${email}`;
-  try {
-    const snap = await getDoc(doc(db, 'admins', email));
-    return snap.exists();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
-  }
-}
-
-export function subscribeAdmins(onData: (admins: AdminUser[]) => void): () => void {
-  return onSnapshot(
-    collection(db, 'admins'),
-    (snapshot) => {
-      const list: AdminUser[] = snapshot.docs.map((docSnap) => {
-        const d = docSnap.data();
-        return {
-          email: String(d.email ?? docSnap.id),
-          displayName: String(d.displayName ?? ''),
-          addedByUid: String(d.addedByUid ?? ''),
-          createdAt: toDate(d.createdAt),
-        };
-      });
-      onData(list);
-    },
-    (error) => {
-      handleFirestoreError(error, OperationType.LIST, 'admins');
-    }
-  );
+  return email.toLowerCase() === PRIMARY_ADMIN_EMAIL.toLowerCase();
 }
 
 export async function createWork(input: WorkPayloadInput, uid: string): Promise<string> {
@@ -304,30 +274,6 @@ export async function resetWorkClicks(workId: string): Promise<void> {
   }
 }
 
-export async function addAdminUser(email: string, displayName: string, addedByUid: string): Promise<void> {
-  const cleanEmail = email.trim().toLowerCase().slice(0, 160);
-  const cleanName = (displayName.trim() || cleanEmail.split('@')[0]).slice(0, 120);
-  const path = `admins/${cleanEmail}`;
-  try {
-    await setDoc(doc(db, 'admins', cleanEmail), {
-      email: cleanEmail,
-      displayName: cleanName,
-      addedByUid,
-      createdAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
-  }
-}
-
-export async function removeAdminUser(email: string): Promise<void> {
-  const path = `admins/${email}`;
-  try {
-    await deleteDoc(doc(db, 'admins', email));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
-}
 
 export function subscribeWorkComments(
   workId: string,

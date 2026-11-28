@@ -45,13 +45,6 @@ export interface MpiWorkWithStats extends MpiWork {
   lastClickedAt: Date | null;
 }
 
-export interface AdminUser {
-  email: string;
-  displayName: string;
-  addedByUid: string;
-  createdAt: Date | null;
-}
-
 export interface CsvImportRow {
   rowNumber: number;
   title: string;

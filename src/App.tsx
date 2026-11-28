@@ -5,13 +5,11 @@ import { auth, googleProvider, testFirestoreConnection } from './lib/firebase';
 import {
   checkIsUserAdmin,
   recordWorkClick,
-  subscribeAdmins,
   subscribeWorks,
   subscribeWorkStats,
 } from './lib/mpiRepository';
 import { HERO_SHOWCASE_IMAGE, STARTER_MPI_WORKS } from './data/starterWorks';
 import {
-  AdminUser,
   MPI_CATEGORIES,
   MpiWork,
   MpiWorkWithStats,
@@ -40,7 +38,6 @@ function AppContent() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [isCheckingAdmin, setIsCheckingAdmin] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [admins, setAdmins] = useState<AdminUser[]>([]);
 
   // Firestore Data State
   const [cloudWorks, setCloudWorks] = useState<MpiWork[]>([]);
@@ -105,7 +102,6 @@ function AppContent() {
       setUser(nextUser);
       if (!nextUser) {
         setIsAdmin(false);
-        setAdmins([]);
         setIsCheckingAdmin(false);
         return;
       }
@@ -121,18 +117,6 @@ function AppContent() {
     });
     return () => unsubAuth();
   }, []);
-
-  // Subscribe admin list only when verified admin
-  useEffect(() => {
-    if (!isAdmin) {
-      setAdmins([]);
-      return;
-    }
-    const unsubAdmins = subscribeAdmins((list) => {
-      setAdmins(list);
-    });
-    return () => unsubAdmins();
-  }, [isAdmin]);
 
   const hasCloudWorks = cloudWorks.length > 0;
 
@@ -387,7 +371,6 @@ function AppContent() {
               authError={authError}
               works={mergedWorks}
               hasCloudWorks={hasCloudWorks}
-              admins={admins}
               onSignIn={handleSignIn}
               onSignOut={handleSignOut}
               onResetStarterClicks={handleResetStarterClicks}

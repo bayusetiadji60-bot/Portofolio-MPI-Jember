@@ -16,12 +16,10 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
-  UserPlus,
   X,
 } from 'lucide-react';
 import { User } from 'firebase/auth';
 import {
-  AdminUser,
   CsvImportRow,
   MPI_CATEGORIES,
   MpiCategory,
@@ -36,11 +34,9 @@ import {
   sanitizeExternalUrl,
 } from '../lib/mpiUtils';
 import {
-  addAdminUser,
   bulkImportWorks,
   createWork,
   deleteWork,
-  removeAdminUser,
   resetWorkClicks,
   updateWork,
   WorkPayloadInput,
@@ -55,7 +51,6 @@ interface AdminDashboardProps {
   authError?: string | null;
   works: MpiWorkWithStats[];
   hasCloudWorks: boolean;
-  admins: AdminUser[];
   onSignIn: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onResetStarterClicks: (workId: string) => void;
@@ -78,7 +73,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   authError,
   works,
   hasCloudWorks,
-  admins,
   onSignIn,
   onSignOut,
   onResetStarterClicks,
@@ -115,11 +109,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [csvPreviewRows, setCsvPreviewRows] = useState<CsvImportRow[]>([]);
   const [isImportingCsv, setIsImportingCsv] = useState(false);
   const [isSeedingStarter, setIsSeedingStarter] = useState(false);
-
-  // Admin Team Management State
-  const [newAdminEmail, setNewAdminEmail] = useState('');
-  const [newAdminName, setNewAdminName] = useState('');
-  const [isAddingAdmin, setIsAddingAdmin] = useState(false);
 
   const drivePreview = useMemo(
     () => convertDriveUrlToPreview(driveInputUrl),
@@ -458,40 +447,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     onNotify('success', 'Data portofolio dan analitik klik berhasil diekspor ke CSV.');
   };
 
-  const handleAddAdmin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!user) return;
-    const cleanEmail = newAdminEmail.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      onNotify('error', 'Masukkan format alamat email Google yang valid.');
-      return;
-    }
-    setIsAddingAdmin(true);
-    try {
-      await addAdminUser(cleanEmail, newAdminName, user.uid);
-      onNotify('success', `${cleanEmail} ditambahkan sebagai admin.`);
-      setNewAdminEmail('');
-      setNewAdminName('');
-    } catch (err) {
-      onNotify('error', err instanceof Error ? err.message : 'Gagal menambahkan admin.');
-    } finally {
-      setIsAddingAdmin(false);
-    }
-  };
-
-  const handleRemoveAdmin = async (email: string) => {
-    if (email === PRIMARY_ADMIN_EMAIL) {
-      onNotify('error', 'Admin utama tidak dapat dihapus.');
-      return;
-    }
-    try {
-      await removeAdminUser(email);
-      onNotify('success', `Akses admin untuk ${email} telah dicabut.`);
-    } catch (err) {
-      onNotify('error', err instanceof Error ? err.message : 'Gagal mencabut akses admin.');
-    }
-  };
-
   // Gate 1: Not Signed In
   if (!user) {
     return (
@@ -550,10 +505,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <section className="max-w-xl mx-auto px-6 py-20">
         <div className="bg-white border border-slate-200 rounded-2xl p-8 md:p-10 text-center">
           <h1 className="text-xl font-bold text-slate-900 mb-2">
-            Akun Belum Terdaftar sebagai Admin
+            Akses Admin Dibatasi
           </h1>
           <p className="text-sm text-slate-600 mb-6">
-            Anda masuk sebagai <span className="font-medium text-slate-900">{user.email}</span>. Hubungi administrator utama ({PRIMARY_ADMIN_EMAIL}) untuk mendapatkan akses pengelola.
+            Anda masuk sebagai <span className="font-medium text-slate-900">{user.email}</span>. Halaman ini dikunci khusus untuk email administrator tunggal ({PRIMARY_ADMIN_EMAIL}).
           </p>
           <div className="flex items-center justify-center gap-3">
             <button
@@ -679,7 +634,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           }`}
         >
           <BarChart3 className="w-3.5 h-3.5" />
-          <span>Analitik & Tim Admin</span>
+          <span>Analitik Klik</span>
         </button>
       </div>
 
@@ -1329,70 +1284,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
 
-          {/* Admin Access Management */}
+          {/* Single Admin Access Policy */}
           <div className="bg-white border border-slate-200 rounded-2xl p-6">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 mb-5 border-b border-slate-100">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 mb-4 border-b border-slate-100">
               <div>
                 <h2 className="text-base font-bold text-slate-900">
-                  Pengelola Admin Terotorisasi
+                  Akses Administrator Tunggal
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Tambahkan alamat email Google rekan panitia pelatihan agar dapat mengelola katalog MPI.
+                  Pengaturan keamanan dikunci secara eksklusif agar hanya email Google utama di bawah ini yang dapat mengelola katalog MPI.
                 </p>
               </div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 shrink-0">
+                <ShieldCheck className="w-4 h-4" />
+                <span>Admin Tunggal Aktif</span>
+              </span>
             </div>
 
-            <form onSubmit={handleAddAdmin} className="grid grid-cols-1 sm:grid-cols-12 gap-3 mb-6">
-              <input
-                type="email"
-                required
-                value={newAdminEmail}
-                onChange={(e) => setNewAdminEmail(e.target.value)}
-                placeholder="Email Google admin baru (contoh: guru@belajar.id)"
-                className="sm:col-span-5 px-3.5 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
-              />
-              <input
-                type="text"
-                value={newAdminName}
-                onChange={(e) => setNewAdminName(e.target.value)}
-                placeholder="Nama tampilan (opsional)"
-                className="sm:col-span-4 px-3.5 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
-              />
-              <button
-                type="submit"
-                disabled={isAddingAdmin}
-                className="sm:col-span-3 inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                <span>{isAddingAdmin ? 'Menambah...' : 'Tambah Admin'}</span>
-              </button>
-            </form>
-
-            <div className="divide-y divide-slate-100 text-sm">
-              <div className="py-3 flex items-center justify-between gap-4">
-                <div>
-                  <p className="font-semibold text-slate-900">{PRIMARY_ADMIN_EMAIL}</p>
-                  <p className="text-xs text-slate-500">Administrator Utama (Default)</p>
-                </div>
-                <span className="text-xs font-medium text-blue-700">Aktif Permanen</span>
+            <div className="flex items-center justify-between gap-4 text-sm">
+              <div>
+                <p className="font-semibold text-slate-900">{PRIMARY_ADMIN_EMAIL}</p>
+                <p className="text-xs text-slate-500">Satu-satunya akun Google yang diizinkan mengakses dashboard, mengunggah/mengubah karya, dan memoderasi komentar</p>
               </div>
-              {admins
-                .filter((a) => a.email !== PRIMARY_ADMIN_EMAIL)
-                .map((admin) => (
-                  <div key={admin.email} className="py-3 flex items-center justify-between gap-4">
-                    <div>
-                      <p className="font-semibold text-slate-900">{admin.email}</p>
-                      <p className="text-xs text-slate-500">{admin.displayName}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveAdmin(admin.email)}
-                      className="text-xs font-medium text-red-700 hover:underline"
-                    >
-                      Cabut Akses
-                    </button>
-                  </div>
-                ))}
+              <span className="text-xs font-medium text-emerald-700 shrink-0">Terverifikasi</span>
             </div>
           </div>
         </div>

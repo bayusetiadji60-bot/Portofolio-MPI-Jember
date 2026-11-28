@@ -21,24 +21,12 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
-    function isValidEmailKey(emailKey) {
-      return emailKey is string && emailKey.size() >= 5 && emailKey.size() <= 160 && emailKey.matches('^[a-zA-Z0-9._%+\\-]+@[a-zA-Z0-9.\\-]+\\.[a-zA-Z]{2,}$');
-    }
-
     function isSignedIn() {
       return request.auth != null && request.auth.token.email_verified == true;
     }
 
-    function isPrimaryAdmin() {
-      return isSignedIn() && request.auth.token.email == 'bayusetiadji60@guru.smp.belajar.id';
-    }
-
     function isAdmin() {
-      return isPrimaryAdmin() || (
-        isSignedIn() &&
-        request.auth.token.email is string &&
-        exists(/databases/$(database)/documents/admins/$(request.auth.token.email))
-      );
+      return isSignedIn() && request.auth.token.email == 'bayusetiadji60@guru.smp.belajar.id';
     }
 
     function isValidCategory(category) {
@@ -129,15 +117,6 @@ service cloud.firestore {
         data.lastClickedAt is timestamp;
     }
 
-    function isValidAdminUser(data, adminEmail) {
-      return data.keys().hasAll(['email', 'displayName', 'addedByUid', 'createdAt']) &&
-        data.keys().hasOnly(['email', 'displayName', 'addedByUid', 'createdAt']) &&
-        data.email is string && data.email == adminEmail &&
-        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
-        data.addedByUid is string && data.addedByUid.size() >= 1 && data.addedByUid.size() <= 128 &&
-        data.createdAt is timestamp;
-    }
-
     function isValidWorkComment(data, workId) {
       return data.keys().hasAll(['workId', 'authorName', 'message', 'createdAt']) &&
         data.keys().hasOnly(['workId', 'authorName', 'affiliation', 'message', 'createdAt']) &&
@@ -222,30 +201,9 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(workId);
     }
 
-    // /admins/{adminEmail}
+    // /admins/{adminEmail} locked (single-admin policy)
     match /admins/{adminEmail} {
-      allow get: if isValidEmailKey(adminEmail) && (
-        isAdmin() ||
-        (isSignedIn() && request.auth.token.email == adminEmail)
-      );
-      allow list: if isAdmin();
-
-      allow create: if isAdmin() &&
-        isValidEmailKey(adminEmail) &&
-        isValidAdminUser(incoming(), adminEmail) &&
-        incoming().addedByUid == request.auth.uid &&
-        incoming().createdAt == request.time;
-
-      allow update: if isAdmin() &&
-        isValidEmailKey(adminEmail) &&
-        isValidAdminUser(incoming(), adminEmail) &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().addedByUid == existing().addedByUid &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['displayName']);
-
-      allow delete: if isAdmin() &&
-        isValidEmailKey(adminEmail) &&
-        adminEmail != 'bayusetiadji60@guru.smp.belajar.id';
+      allow read, write: if false;
     }
   }
 }

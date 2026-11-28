@@ -123,42 +123,6 @@
         "lastClickedAt"
       ]
     },
-    "AdminUser": {
-      "title": "AdminUser",
-      "description": "Daftar email administrator yang berwenang mengelola galeri portofolio MPI.",
-      "type": "object",
-      "properties": {
-        "email": {
-          "type": "string",
-          "minLength": 5,
-          "maxLength": 160,
-          "description": "Alamat email Google administrator"
-        },
-        "displayName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120,
-          "description": "Nama tampilan administrator"
-        },
-        "addedByUid": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "description": "UID admin yang menambahkan"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Waktu penambahan admin"
-        }
-      },
-      "required": [
-        "email",
-        "displayName",
-        "addedByUid",
-        "createdAt"
-      ]
-    },
     "WorkComment": {
       "title": "WorkComment",
       "description": "Komentar publik, masukan, atau apresiasi pengunjung terhadap sebuah karya MPI.",
@@ -214,10 +178,6 @@
     "/workStats/{workId}": {
       "schema": { "$ref": "#/entities/WorkStats" },
       "description": "Statistik jumlah klik per karya (baca publik, inkremen +1 tervalidasi)"
-    },
-    "/admins/{adminEmail}": {
-      "schema": { "$ref": "#/entities/AdminUser" },
-      "description": "Daftar administrator terotorisasi (terisolasi dari publik)"
     }
   }
 }

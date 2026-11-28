@@ -77,6 +77,10 @@ async function startServer() {
         res.status(403).json({ error: 'Token pengguna tidak valid atau email belum terverifikasi.' });
         return;
       }
+      if (verifiedUser.email.toLowerCase() !== 'bayusetiadji60@guru.smp.belajar.id') {
+        res.status(403).json({ error: 'Akses fitur ini hanya untuk akun administrator utama.' });
+        return;
+      }
 
       const body = req.body as { title?: unknown; description?: unknown; category?: unknown };
       const title = typeof body.title === 'string' ? body.title.trim().slice(0, 160) : '';
