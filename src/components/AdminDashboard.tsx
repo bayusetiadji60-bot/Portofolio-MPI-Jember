@@ -52,11 +52,14 @@ interface AdminDashboardProps {
   user: User | null;
   isAdmin: boolean;
   isCheckingAdmin: boolean;
+  authError?: string | null;
   works: MpiWorkWithStats[];
   hasCloudWorks: boolean;
   admins: AdminUser[];
   onSignIn: () => Promise<void>;
   onSignOut: () => Promise<void>;
+  onResetStarterClicks: (workId: string) => void;
+  onDeleteStarterWork: (workId: string) => void;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
   onExitAdmin: () => void;
 }
@@ -72,11 +75,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   user,
   isAdmin,
   isCheckingAdmin,
+  authError,
   works,
   hasCloudWorks,
   admins,
   onSignIn,
   onSignOut,
+  onResetStarterClicks,
+  onDeleteStarterWork,
   onNotify,
   onExitAdmin,
 }) => {
@@ -91,6 +97,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Single Work Form State
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingStarterId, setEditingStarterId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [creatorName, setCreatorName] = useState('');
   const [schoolName, setSchoolName] = useState('');
@@ -188,6 +195,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const resetForm = () => {
     setEditingId(null);
+    setEditingStarterId(null);
     setTitle('');
     setCreatorName('');
     setSchoolName('');
@@ -201,10 +209,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const handleStartEdit = (work: MpiWorkWithStats) => {
     if (work.isStarterPreview) {
-      onNotify('info', 'Karya contoh belum tersimpan di Cloud Firestore. Gunakan tombol Muat Karya Contoh terlebih dahulu.');
-      return;
+      setEditingId(null);
+      setEditingStarterId(work.id);
+    } else {
+      setEditingId(work.id);
+      setEditingStarterId(null);
     }
-    setEditingId(work.id);
     setTitle(work.title);
     setCreatorName(work.creatorName);
     setSchoolName(work.schoolName);
@@ -214,6 +224,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setAppUrl(work.appUrl);
     setCustomLabels(work.autoLabels);
     setActiveTab('input');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleAiAutoLabel = async () => {
@@ -294,6 +305,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       if (editingId) {
         await updateWork(editingId, payload);
         onNotify('success', 'Perubahan karya MPI berhasil disimpan.');
+      } else if (editingStarterId && !hasCloudWorks) {
+        const migratedPayloads: WorkPayloadInput[] = works.map((w) =>
+          w.id === editingStarterId
+            ? payload
+            : {
+                title: w.title,
+                creatorName: w.creatorName,
+                schoolName: w.schoolName,
+                description: w.description,
+                category: w.category,
+                autoLabels: w.autoLabels,
+                previewImageUrl: w.previewImageUrl,
+                originalDriveUrl: w.originalDriveUrl || '',
+                appUrl: w.appUrl,
+              }
+        );
+        await bulkImportWorks(migratedPayloads, user.uid);
+        onNotify('success', 'Perubahan karya berhasil disimpan ke Cloud Firestore.');
       } else {
         await createWork(payload, user.uid);
         onNotify('success', 'Karya MPI baru berhasil diterbitkan ke galeri.');
@@ -311,8 +340,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (!deleteTarget) return;
     setIsDeleting(true);
     try {
-      await deleteWork(deleteTarget.id);
-      onNotify('success', `Karya "${deleteTarget.title}" berhasil dihapus.`);
+      if (deleteTarget.isStarterPreview) {
+        onDeleteStarterWork(deleteTarget.id);
+        onNotify('success', `Karya "${deleteTarget.title}" dihapus dari daftar.`);
+      } else {
+        await deleteWork(deleteTarget.id);
+        onNotify('success', `Karya "${deleteTarget.title}" berhasil dihapus.`);
+      }
       setDeleteTarget(null);
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Gagal menghapus karya.');
@@ -322,7 +356,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const handleResetClicks = async (work: MpiWorkWithStats) => {
-    if (work.isStarterPreview) return;
+    if (work.isStarterPreview) {
+      onResetStarterClicks(work.id);
+      onNotify('success', `Penghitung klik untuk "${work.title}" direset ke 0.`);
+      return;
+    }
     try {
       await resetWorkClicks(work.id);
       onNotify('success', `Penghitung klik untuk "${work.title}" direset ke 0.`);
@@ -465,9 +503,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight mb-2">
             Masuk ke Dashboard Admin MPI
           </h1>
-          <p className="text-sm text-slate-600 leading-relaxed mb-8">
+          <p className="text-sm text-slate-600 leading-relaxed mb-6">
             Gunakan akun Google administrator yang terdaftar untuk mengelola data karya MPI dari Google Drive, impor CSV, label otomatis, dan analitik klik.
           </p>
+          {authError && (
+            <div className="mb-6 p-4 rounded-xl bg-red-50 border border-red-200 text-left text-xs text-red-900 leading-relaxed">
+              {authError}
+            </div>
+          )}
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
             <button
               type="button"
@@ -624,7 +667,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           }`}
         >
           <FolderUp className="w-3.5 h-3.5" />
-          <span>{editingId ? 'Edit Karya MPI' : 'Input Drive & Impor CSV'}</span>
+          <span>{editingId || editingStarterId ? 'Edit Karya MPI' : 'Input Drive & Impor CSV'}</span>
         </button>
         <button
           type="button"
@@ -763,6 +806,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 title="Buka tautan aplikasi"
+                                aria-label={`Buka aplikasi ${work.title}`}
                                 className="p-2 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors"
                               >
                                 <ExternalLink className="w-4 h-4" />
@@ -771,27 +815,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <button
                               type="button"
                               onClick={() => handleStartEdit(work)}
-                              disabled={work.isStarterPreview}
                               title="Sunting karya"
-                              className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 disabled:opacity-40 rounded-lg transition-colors"
+                              aria-label={`Sunting ${work.title}`}
+                              className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
                             >
                               <Pencil className="w-4 h-4" />
                             </button>
                             <button
                               type="button"
                               onClick={() => handleResetClicks(work)}
-                              disabled={work.isStarterPreview || work.clicks === 0}
+                              disabled={work.clicks === 0}
                               title="Reset hitungan klik"
-                              className="p-2 text-slate-500 hover:text-amber-700 hover:bg-amber-50 disabled:opacity-40 rounded-lg transition-colors"
+                              aria-label={`Reset klik ${work.title}`}
+                              className="p-2 text-slate-500 hover:text-amber-700 hover:bg-amber-50 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg transition-colors cursor-pointer"
                             >
                               <RotateCcw className="w-4 h-4" />
                             </button>
                             <button
                               type="button"
                               onClick={() => setDeleteTarget(work)}
-                              disabled={work.isStarterPreview}
                               title="Hapus karya"
-                              className="p-2 text-slate-500 hover:text-red-700 hover:bg-red-50 disabled:opacity-40 rounded-lg transition-colors"
+                              aria-label={`Hapus ${work.title}`}
+                              className="p-2 text-slate-500 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -818,13 +863,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-100">
               <div>
                 <h2 className="text-lg font-bold text-slate-900">
-                  {editingId ? 'Sunting Entri Karya MPI' : 'Tambah Karya dari Link Google Drive'}
+                  {editingId || editingStarterId ? 'Sunting Entri Karya MPI' : 'Tambah Karya dari Link Google Drive'}
                 </h2>
                 <p className="text-xs text-slate-500">
                   Tautan gambar Google Drive otomatis dikonversi menjadi pratinjau galeri.
                 </p>
               </div>
-              {editingId && (
+              {(editingId || editingStarterId) && (
                 <button
                   type="button"
                   onClick={resetForm}
@@ -1041,7 +1086,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               >
                 {isSavingForm
                   ? 'Menyimpan...'
-                  : editingId
+                  : editingId || editingStarterId
                   ? 'Simpan Perubahan'
                   : 'Terbitkan ke Galeri'}
               </button>

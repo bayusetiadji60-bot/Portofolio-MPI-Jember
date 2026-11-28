@@ -39,12 +39,21 @@ function AppContent() {
   const [user, setUser] = useState<User | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [isCheckingAdmin, setIsCheckingAdmin] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [admins, setAdmins] = useState<AdminUser[]>([]);
 
   // Firestore Data State
   const [cloudWorks, setCloudWorks] = useState<MpiWork[]>([]);
   const [statsMap, setStatsMap] = useState<Record<string, WorkStats>>({});
   const [starterClicks, setStarterClicks] = useState<Record<string, number>>({});
+  const [hiddenStarterIds, setHiddenStarterIds] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('mpi_hidden_starter_ids');
+      return saved ? (JSON.parse(saved) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [starterComments, setStarterComments] = useState<Record<string, WorkComment[]>>({});
   const [isLoadingWorks, setIsLoadingWorks] = useState(true);
 
@@ -140,14 +149,14 @@ function AppContent() {
       });
     }
 
-    return STARTER_MPI_WORKS.map((item) => ({
+    return STARTER_MPI_WORKS.filter((item) => !hiddenStarterIds.includes(item.id)).map((item) => ({
       ...item,
       createdAt: null,
       updatedAt: null,
       lastClickedAt: null,
-      clicks: item.clicks + (starterClicks[item.id] ?? 0),
+      clicks: Math.max(0, item.clicks + (starterClicks[item.id] ?? 0)),
     }));
-  }, [hasCloudWorks, cloudWorks, statsMap, starterClicks]);
+  }, [hasCloudWorks, cloudWorks, statsMap, starterClicks, hiddenStarterIds]);
 
   // Keep zoomed work synced with live click count updates
   const activeZoomWork = useMemo(() => {
@@ -205,6 +214,27 @@ function AppContent() {
     recordWorkClick(work.id);
   };
 
+  const handleResetStarterClicks = (workId: string) => {
+    const starterItem = STARTER_MPI_WORKS.find((w) => w.id === workId);
+    const baseClicks = starterItem?.clicks ?? 0;
+    setStarterClicks((prev) => ({
+      ...prev,
+      [workId]: -baseClicks,
+    }));
+  };
+
+  const handleDeleteStarterWork = (workId: string) => {
+    setHiddenStarterIds((prev) => {
+      const next = prev.includes(workId) ? prev : [...prev, workId];
+      try {
+        localStorage.setItem('mpi_hidden_starter_ids', JSON.stringify(next));
+      } catch {
+        // Ignore storage error
+      }
+      return next;
+    });
+  };
+
   const handleAddStarterComment = (workId: string, comment: WorkComment) => {
     setStarterComments((prev) => ({
       ...prev,
@@ -220,14 +250,31 @@ function AppContent() {
   };
 
   const handleSignIn = async () => {
+    setAuthError(null);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      showToast('error', err instanceof Error ? err.message : 'Login Google dibatalkan atau gagal.');
+      const code = (err as { code?: string })?.code ?? '';
+      const rawMessage = err instanceof Error ? err.message : '';
+      if (code === 'auth/unauthorized-domain' || rawMessage.includes('auth/unauthorized-domain')) {
+        const domain = typeof window !== 'undefined' ? window.location.hostname : 'domain ini';
+        const msg = `Domain "${domain}" belum terdaftar di Firebase Authentication. Tambahkan "${domain}" pada menu Authentication → Settings → Authorized domains di Firebase Console.`;
+        setAuthError(msg);
+        showToast('error', msg);
+      } else if (code === 'auth/popup-blocked') {
+        const msg = 'Jendela login Google diblokir oleh browser. Izinkan pop-up untuk situs ini lalu coba lagi.';
+        setAuthError(msg);
+        showToast('error', msg);
+      } else {
+        const msg = rawMessage || 'Login Google dibatalkan atau gagal.';
+        setAuthError(msg);
+        showToast('error', msg);
+      }
     }
   };
 
   const handleSignOut = async () => {
+    setAuthError(null);
     await signOut(auth);
     showToast('info', 'Anda telah keluar dari sesi administrator.');
   };
@@ -337,11 +384,14 @@ function AppContent() {
               user={user}
               isAdmin={isAdmin}
               isCheckingAdmin={isCheckingAdmin}
+              authError={authError}
               works={mergedWorks}
               hasCloudWorks={hasCloudWorks}
               admins={admins}
               onSignIn={handleSignIn}
               onSignOut={handleSignOut}
+              onResetStarterClicks={handleResetStarterClicks}
+              onDeleteStarterWork={handleDeleteStarterWork}
               onNotify={showToast}
               onExitAdmin={() => setViewMode('gallery')}
             />
