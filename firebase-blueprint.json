@@ -1,0 +1,223 @@
+{
+  "entities": {
+    "MpiWork": {
+      "title": "MpiWork",
+      "description": "Portofolio karya Media Pembelajaran Interaktif (MPI) hasil pelatihan beserta metadata pembuat, tautan pratinjau Google Drive, kategori, label otomatis, dan tautan aplikasi.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160,
+          "description": "Judul karya MPI"
+        },
+        "creatorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Nama pembuat atau guru peserta pelatihan"
+        },
+        "schoolName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160,
+          "description": "Asal sekolah atau instansi pembuat"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 1000,
+          "description": "Deskripsi singkat media pembelajaran interaktif"
+        },
+        "category": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "enum": [
+            "Matematika",
+            "IPA & Sains",
+            "Bahasa & Literasi",
+            "IPS & Sejarah",
+            "Seni & Vokasi",
+            "Tematik & Umum"
+          ],
+          "description": "Kategori mata pelajaran atau rumpun karya"
+        },
+        "autoLabels": {
+          "type": "array",
+          "description": "Label otomatis yang dihasilkan dari deteksi kata kunci atau Gemini AI (maksimal 6 label)"
+        },
+        "previewImageUrl": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "URL gambar pratinjau aplikasi (hasil konversi tautan Google Drive atau gambar lokal/URL valid)"
+        },
+        "originalDriveUrl": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Tautan asli Google Drive jika diinput dari Google Drive"
+        },
+        "appUrl": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 1000,
+          "pattern": "^https?://.+",
+          "description": "Tautan langsung menuju aplikasi MPI"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembuatan dokumen oleh server"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembaruan terakhir oleh server"
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID admin yang mengunggah entri"
+        }
+      },
+      "required": [
+        "title",
+        "creatorName",
+        "schoolName",
+        "description",
+        "category",
+        "autoLabels",
+        "previewImageUrl",
+        "appUrl",
+        "createdAt",
+        "updatedAt",
+        "createdByUid"
+      ]
+    },
+    "WorkStats": {
+      "title": "WorkStats",
+      "description": "Analitik jumlah klik per karya MPI yang terpisah dari dokumen konten utama.",
+      "type": "object",
+      "properties": {
+        "workId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID karya MPI terkait"
+        },
+        "clicks": {
+          "type": "integer",
+          "description": "Total jumlah klik pada tautan aplikasi karya"
+        },
+        "lastClickedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu klik terakhir"
+        }
+      },
+      "required": [
+        "workId",
+        "clicks",
+        "lastClickedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Daftar email administrator yang berwenang mengelola galeri portofolio MPI.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 160,
+          "description": "Alamat email Google administrator"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Nama tampilan administrator"
+        },
+        "addedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID admin yang menambahkan"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu penambahan admin"
+        }
+      },
+      "required": [
+        "email",
+        "displayName",
+        "addedByUid",
+        "createdAt"
+      ]
+    },
+    "WorkComment": {
+      "title": "WorkComment",
+      "description": "Komentar publik, masukan, atau apresiasi pengunjung terhadap sebuah karya MPI.",
+      "type": "object",
+      "properties": {
+        "workId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID karya MPI yang dikomentari"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Nama pengunjung atau rekan guru pemberi komentar"
+        },
+        "affiliation": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Asal sekolah, mata pelajaran, atau peran (opsional)"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 500,
+          "description": "Isi komentar, saran, atau apresiasi"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu komentar dikirim oleh server"
+        }
+      },
+      "required": [
+        "workId",
+        "authorName",
+        "message",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/works/{workId}": {
+      "schema": { "$ref": "#/entities/MpiWork" },
+      "description": "Koleksi publik karya MPI hasil pelatihan (baca publik, tulis khusus admin)"
+    },
+    "/works/{workId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/WorkComment" },
+      "description": "Subkoleksi komentar publik dan apresiasi untuk setiap karya MPI"
+    },
+    "/workStats/{workId}": {
+      "schema": { "$ref": "#/entities/WorkStats" },
+      "description": "Statistik jumlah klik per karya (baca publik, inkremen +1 tervalidasi)"
+    },
+    "/admins/{adminEmail}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Daftar administrator terotorisasi (terisolasi dari publik)"
+    }
+  }
+}

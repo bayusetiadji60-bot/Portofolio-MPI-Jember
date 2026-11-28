@@ -1,0 +1,1393 @@
+import React, { useMemo, useState } from 'react';
+import {
+  BarChart3,
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  FileSpreadsheet,
+  FolderUp,
+  LayoutGrid,
+  LogIn,
+  LogOut,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import { User } from 'firebase/auth';
+import {
+  AdminUser,
+  CsvImportRow,
+  MPI_CATEGORIES,
+  MpiCategory,
+  MpiWorkWithStats,
+  PRIMARY_ADMIN_EMAIL,
+} from '../types/mpi';
+import {
+  convertDriveUrlToPreview,
+  exportWorksToCsv,
+  generateKeywordLabels,
+  parseCsvOrTsv,
+  sanitizeExternalUrl,
+} from '../lib/mpiUtils';
+import {
+  addAdminUser,
+  bulkImportWorks,
+  createWork,
+  deleteWork,
+  removeAdminUser,
+  resetWorkClicks,
+  updateWork,
+  WorkPayloadInput,
+} from '../lib/mpiRepository';
+import { STARTER_MPI_WORKS } from '../data/starterWorks';
+import { WorkPreviewImage } from './WorkPreviewImage';
+
+interface AdminDashboardProps {
+  user: User | null;
+  isAdmin: boolean;
+  isCheckingAdmin: boolean;
+  works: MpiWorkWithStats[];
+  hasCloudWorks: boolean;
+  admins: AdminUser[];
+  onSignIn: () => Promise<void>;
+  onSignOut: () => Promise<void>;
+  onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
+  onExitAdmin: () => void;
+}
+
+type AdminTab = 'manage' | 'input' | 'analytics';
+type SortKey = 'newest' | 'clicks' | 'title';
+
+const SAMPLE_CSV_TEMPLATE = `Judul Karya,Pembuat,Asal Sekolah,Kategori,Deskripsi,Link Gambar Google Drive,Link Aplikasi MPI
+Simulasi Gerak Lurus & Parabola,Dian Pratiwi S.Pd.,SMAN 3 Semarang,IPA & Sains,Simulasi fisika interaktif untuk menghitung lintasan proyektil lengkap dengan grafik kecepatan.,https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/view,https://phet.colorado.edu/in/simulation/projectile-motion
+Kuis Pecahan & Desimal Seru,Hendra Wijaya S.Pd.,SDN 05 Bandung,Matematika,Permainan kuis berlevel untuk melatih pemahaman pecahan senilai bagi siswa kelas 4 SD.,https://drive.google.com/open?id=1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms,https://www.geogebra.org/m/r9z2q3k5`;
+
+export const AdminDashboard: React.FC<AdminDashboardProps> = ({
+  user,
+  isAdmin,
+  isCheckingAdmin,
+  works,
+  hasCloudWorks,
+  admins,
+  onSignIn,
+  onSignOut,
+  onNotify,
+  onExitAdmin,
+}) => {
+  const [activeTab, setActiveTab] = useState<AdminTab>('manage');
+
+  // Manage Table Filters
+  const [tableSearch, setTableSearch] = useState('');
+  const [tableCategory, setTableCategory] = useState<string>('Semua');
+  const [tableSort, setTableSort] = useState<SortKey>('newest');
+  const [deleteTarget, setDeleteTarget] = useState<MpiWorkWithStats | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  // Single Work Form State
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [title, setTitle] = useState('');
+  const [creatorName, setCreatorName] = useState('');
+  const [schoolName, setSchoolName] = useState('');
+  const [category, setCategory] = useState<MpiCategory>('IPA & Sains');
+  const [description, setDescription] = useState('');
+  const [driveInputUrl, setDriveInputUrl] = useState('');
+  const [appUrl, setAppUrl] = useState('');
+  const [customLabels, setCustomLabels] = useState<string[] | null>(null);
+  const [newLabelText, setNewLabelText] = useState('');
+  const [isSavingForm, setIsSavingForm] = useState(false);
+  const [isAiLabeling, setIsAiLabeling] = useState(false);
+
+  // Bulk CSV / Google Sheets State
+  const [csvRawText, setCsvRawText] = useState('');
+  const [csvPreviewRows, setCsvPreviewRows] = useState<CsvImportRow[]>([]);
+  const [isImportingCsv, setIsImportingCsv] = useState(false);
+  const [isSeedingStarter, setIsSeedingStarter] = useState(false);
+
+  // Admin Team Management State
+  const [newAdminEmail, setNewAdminEmail] = useState('');
+  const [newAdminName, setNewAdminName] = useState('');
+  const [isAddingAdmin, setIsAddingAdmin] = useState(false);
+
+  const drivePreview = useMemo(
+    () => convertDriveUrlToPreview(driveInputUrl),
+    [driveInputUrl]
+  );
+
+  const keywordSuggestedLabels = useMemo(
+    () =>
+      generateKeywordLabels({
+        title,
+        description,
+        category,
+        schoolName,
+      }),
+    [title, description, category, schoolName]
+  );
+
+  const activeLabels = customLabels ?? keywordSuggestedLabels;
+
+  // Filtered & sorted works for Admin Table
+  const filteredWorks = useMemo(() => {
+    const q = tableSearch.trim().toLowerCase();
+    const list = works.filter((w) => {
+      if (tableCategory !== 'Semua' && w.category !== tableCategory) return false;
+      if (!q) return true;
+      return (
+        w.title.toLowerCase().includes(q) ||
+        w.creatorName.toLowerCase().includes(q) ||
+        w.schoolName.toLowerCase().includes(q) ||
+        w.autoLabels.some((lbl) => lbl.toLowerCase().includes(q))
+      );
+    });
+
+    return [...list].sort((a, b) => {
+      if (tableSort === 'clicks') return b.clicks - a.clicks;
+      if (tableSort === 'title') return a.title.localeCompare(b.title, 'id');
+      const timeA = a.createdAt?.getTime() ?? 0;
+      const timeB = b.createdAt?.getTime() ?? 0;
+      return timeB - timeA;
+    });
+  }, [works, tableSearch, tableCategory, tableSort]);
+
+  // Analytics Aggregates
+  const analytics = useMemo(() => {
+    const totalWorks = works.length;
+    const totalClicks = works.reduce((sum, w) => sum + w.clicks, 0);
+    const avgClicks = totalWorks > 0 ? totalClicks / totalWorks : 0;
+    const uniqueSchools = new Set(works.map((w) => w.schoolName.trim().toLowerCase())).size;
+
+    const categoryBreakdown = MPI_CATEGORIES.map((cat) => {
+      const catWorks = works.filter((w) => w.category === cat);
+      const clicks = catWorks.reduce((sum, w) => sum + w.clicks, 0);
+      return {
+        category: cat,
+        count: catWorks.length,
+        clicks,
+      };
+    });
+
+    const maxCategoryClicks = Math.max(1, ...categoryBreakdown.map((c) => c.clicks));
+    const topWorks = [...works].sort((a, b) => b.clicks - a.clicks).slice(0, 5);
+
+    return {
+      totalWorks,
+      totalClicks,
+      avgClicks,
+      uniqueSchools,
+      categoryBreakdown,
+      maxCategoryClicks,
+      topWorks,
+    };
+  }, [works]);
+
+  const resetForm = () => {
+    setEditingId(null);
+    setTitle('');
+    setCreatorName('');
+    setSchoolName('');
+    setCategory('IPA & Sains');
+    setDescription('');
+    setDriveInputUrl('');
+    setAppUrl('');
+    setCustomLabels(null);
+    setNewLabelText('');
+  };
+
+  const handleStartEdit = (work: MpiWorkWithStats) => {
+    if (work.isStarterPreview) {
+      onNotify('info', 'Karya contoh belum tersimpan di Cloud Firestore. Gunakan tombol Muat Karya Contoh terlebih dahulu.');
+      return;
+    }
+    setEditingId(work.id);
+    setTitle(work.title);
+    setCreatorName(work.creatorName);
+    setSchoolName(work.schoolName);
+    setCategory(work.category);
+    setDescription(work.description);
+    setDriveInputUrl(work.originalDriveUrl || work.previewImageUrl);
+    setAppUrl(work.appUrl);
+    setCustomLabels(work.autoLabels);
+    setActiveTab('input');
+  };
+
+  const handleAiAutoLabel = async () => {
+    if (!user) return;
+    if (title.trim().length < 2) {
+      onNotify('error', 'Isi judul karya terlebih dahulu sebelum meminta saran label AI.');
+      return;
+    }
+    setIsAiLabeling(true);
+    try {
+      const idToken = await user.getIdToken();
+      const response = await fetch('/api/auto-label', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          title,
+          description,
+          category,
+        }),
+      });
+      const data = (await response.json()) as { labels?: string[]; error?: string };
+      if (!response.ok) {
+        onNotify('error', data.error || 'Gagal mendapatkan saran label AI.');
+        return;
+      }
+      if (Array.isArray(data.labels) && data.labels.length > 0) {
+        const merged = Array.from(new Set([...data.labels, ...keywordSuggestedLabels])).slice(0, 6);
+        setCustomLabels(merged);
+        onNotify('success', `AI Gemini menyarankan ${data.labels.length} label relevan.`);
+      } else {
+        onNotify('info', 'AI tidak mengembalikan label tambahan. Label kata kunci tetap digunakan.');
+      }
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Gagal menghubungi layanan label AI.');
+    } finally {
+      setIsAiLabeling(false);
+    }
+  };
+
+  const handleAddManualLabel = () => {
+    const clean = newLabelText.replace(/^#+/, '').trim().slice(0, 40);
+    if (!clean) return;
+    const base = [...activeLabels];
+    if (base.length >= 6) {
+      onNotify('error', 'Maksimal 6 label per karya.');
+      return;
+    }
+    if (!base.includes(clean)) {
+      setCustomLabels([...base, clean]);
+    }
+    setNewLabelText('');
+  };
+
+  const handleRemoveLabel = (labelToRemove: string) => {
+    setCustomLabels(activeLabels.filter((lbl) => lbl !== labelToRemove));
+  };
+
+  const handleSubmitForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    setIsSavingForm(true);
+    try {
+      const payload: WorkPayloadInput = {
+        title,
+        creatorName,
+        schoolName,
+        description,
+        category,
+        autoLabels: activeLabels,
+        previewImageUrl: drivePreview.previewUrl,
+        originalDriveUrl: driveInputUrl.trim(),
+        appUrl,
+      };
+
+      if (editingId) {
+        await updateWork(editingId, payload);
+        onNotify('success', 'Perubahan karya MPI berhasil disimpan.');
+      } else {
+        await createWork(payload, user.uid);
+        onNotify('success', 'Karya MPI baru berhasil diterbitkan ke galeri.');
+      }
+      resetForm();
+      setActiveTab('manage');
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Gagal menyimpan karya.');
+    } finally {
+      setIsSavingForm(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setIsDeleting(true);
+    try {
+      await deleteWork(deleteTarget.id);
+      onNotify('success', `Karya "${deleteTarget.title}" berhasil dihapus.`);
+      setDeleteTarget(null);
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Gagal menghapus karya.');
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const handleResetClicks = async (work: MpiWorkWithStats) => {
+    if (work.isStarterPreview) return;
+    try {
+      await resetWorkClicks(work.id);
+      onNotify('success', `Penghitung klik untuk "${work.title}" direset ke 0.`);
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Gagal mereset klik.');
+    }
+  };
+
+  const handleCsvFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = typeof reader.result === 'string' ? reader.result : '';
+      setCsvRawText(text);
+      setCsvPreviewRows(parseCsvOrTsv(text));
+    };
+    reader.readAsText(file, 'utf-8');
+    e.target.value = '';
+  };
+
+  const handleParseCsvText = () => {
+    const rows = parseCsvOrTsv(csvRawText);
+    setCsvPreviewRows(rows);
+    if (rows.length === 0) {
+      onNotify('error', 'Tidak ada baris CSV/Sheets yang dapat dibaca.');
+    }
+  };
+
+  const handleBulkImport = async () => {
+    if (!user) return;
+    const validRows = csvPreviewRows.filter((r) => r.isValid);
+    if (validRows.length === 0) {
+      onNotify('error', 'Tidak ada baris valid untuk diimpor.');
+      return;
+    }
+    setIsImportingCsv(true);
+    try {
+      const payloads: WorkPayloadInput[] = validRows.map((r) => ({
+        title: r.title,
+        creatorName: r.creatorName,
+        schoolName: r.schoolName,
+        description: r.description,
+        category: r.category,
+        autoLabels: r.autoLabels,
+        previewImageUrl: r.previewImageUrl,
+        originalDriveUrl: r.originalDriveUrl,
+        appUrl: r.appUrl,
+      }));
+      const count = await bulkImportWorks(payloads, user.uid);
+      onNotify('success', `${count} karya MPI berhasil diimpor ke database cloud.`);
+      setCsvRawText('');
+      setCsvPreviewRows([]);
+      setActiveTab('manage');
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Gagal mengimpor data CSV.');
+    } finally {
+      setIsImportingCsv(false);
+    }
+  };
+
+  const handleSeedStarterWorks = async () => {
+    if (!user) return;
+    setIsSeedingStarter(true);
+    try {
+      const payloads: WorkPayloadInput[] = STARTER_MPI_WORKS.map((w) => ({
+        title: w.title,
+        creatorName: w.creatorName,
+        schoolName: w.schoolName,
+        description: w.description,
+        category: w.category,
+        autoLabels: w.autoLabels,
+        previewImageUrl: w.previewImageUrl,
+        originalDriveUrl: w.originalDriveUrl || '',
+        appUrl: w.appUrl,
+      }));
+      const count = await bulkImportWorks(payloads, user.uid);
+      onNotify('success', `${count} karya contoh pelatihan berhasil disimpan ke Firestore.`);
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Gagal memuat karya contoh.');
+    } finally {
+      setIsSeedingStarter(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    const csvContent = exportWorksToCsv(works);
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `portofolio-mpi-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    onNotify('success', 'Data portofolio dan analitik klik berhasil diekspor ke CSV.');
+  };
+
+  const handleAddAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    const cleanEmail = newAdminEmail.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      onNotify('error', 'Masukkan format alamat email Google yang valid.');
+      return;
+    }
+    setIsAddingAdmin(true);
+    try {
+      await addAdminUser(cleanEmail, newAdminName, user.uid);
+      onNotify('success', `${cleanEmail} ditambahkan sebagai admin.`);
+      setNewAdminEmail('');
+      setNewAdminName('');
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Gagal menambahkan admin.');
+    } finally {
+      setIsAddingAdmin(false);
+    }
+  };
+
+  const handleRemoveAdmin = async (email: string) => {
+    if (email === PRIMARY_ADMIN_EMAIL) {
+      onNotify('error', 'Admin utama tidak dapat dihapus.');
+      return;
+    }
+    try {
+      await removeAdminUser(email);
+      onNotify('success', `Akses admin untuk ${email} telah dicabut.`);
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Gagal mencabut akses admin.');
+    }
+  };
+
+  // Gate 1: Not Signed In
+  if (!user) {
+    return (
+      <section className="max-w-xl mx-auto px-6 py-20">
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 md:p-10 text-center">
+          <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center mx-auto mb-5">
+            <ShieldCheck className="w-6 h-6" />
+          </div>
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight mb-2">
+            Masuk ke Dashboard Admin MPI
+          </h1>
+          <p className="text-sm text-slate-600 leading-relaxed mb-8">
+            Gunakan akun Google administrator yang terdaftar untuk mengelola data karya MPI dari Google Drive, impor CSV, label otomatis, dan analitik klik.
+          </p>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={onSignIn}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap"
+            >
+              <LogIn className="w-4 h-4" />
+              <span>Masuk dengan Google</span>
+            </button>
+            <button
+              type="button"
+              onClick={onExitAdmin}
+              className="w-full sm:w-auto px-5 py-2.5 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap"
+            >
+              Kembali ke Galeri
+            </button>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  // Gate 2: Checking Admin Status
+  if (isCheckingAdmin) {
+    return (
+      <section className="max-w-xl mx-auto px-6 py-20 text-center">
+        <div className="bg-white border border-slate-200 rounded-2xl p-10">
+          <p className="text-sm font-medium text-slate-600">Memverifikasi hak akses administrator...</p>
+        </div>
+      </section>
+    );
+  }
+
+  // Gate 3: Signed in but not authorized admin
+  if (!isAdmin) {
+    return (
+      <section className="max-w-xl mx-auto px-6 py-20">
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 md:p-10 text-center">
+          <h1 className="text-xl font-bold text-slate-900 mb-2">
+            Akun Belum Terdaftar sebagai Admin
+          </h1>
+          <p className="text-sm text-slate-600 mb-6">
+            Anda masuk sebagai <span className="font-medium text-slate-900">{user.email}</span>. Hubungi administrator utama ({PRIMARY_ADMIN_EMAIL}) untuk mendapatkan akses pengelola.
+          </p>
+          <div className="flex items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Ganti Akun</span>
+            </button>
+            <button
+              type="button"
+              onClick={onExitAdmin}
+              className="px-4 py-2 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors"
+            >
+              Kembali ke Galeri
+            </button>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-10">
+      {/* Workspace Header */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 mb-8 border-b border-slate-200">
+        <div>
+          <p className="text-xs font-medium text-blue-700 mb-1">
+            Workspace Administrator · {user.email}
+          </p>
+          <h1 className="text-2xl md:text-3xl font-bold text-slate-900 tracking-tight">
+            Dashboard Pengelolaan Karya MPI
+          </h1>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Ekspor CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              resetForm();
+              setActiveTab('input');
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Tambah Karya</span>
+          </button>
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Keluar</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Starter Seed Banner if Cloud DB is still empty */}
+      {!hasCloudWorks && (
+        <div className="mb-8 bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 mb-1">
+              Database Cloud Firestore Masih Kosong
+            </h2>
+            <p className="text-xs text-slate-600">
+              Saat ini galeri publik menampilkan 4 karya pratinjau awal. Tambahkan karya baru dari Google Drive, impor CSV, atau simpan 4 karya contoh ke Cloud Firestore.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleSeedStarterWorks}
+            disabled={isSeedingStarter}
+            className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            {isSeedingStarter ? 'Menyimpan...' : 'Simpan 4 Karya Contoh ke Cloud'}
+          </button>
+        </div>
+      )}
+
+      {/* Segmented Navigation Tabs */}
+      <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-xl mb-8">
+        <button
+          type="button"
+          onClick={() => setActiveTab('manage')}
+          className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+            activeTab === 'manage'
+              ? 'bg-white text-slate-900 shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <LayoutGrid className="w-3.5 h-3.5" />
+          <span>Kelola Karya ({works.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('input')}
+          className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+            activeTab === 'input'
+              ? 'bg-white text-slate-900 shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <FolderUp className="w-3.5 h-3.5" />
+          <span>{editingId ? 'Edit Karya MPI' : 'Input Drive & Impor CSV'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('analytics')}
+          className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+            activeTab === 'analytics'
+              ? 'bg-white text-slate-900 shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <BarChart3 className="w-3.5 h-3.5" />
+          <span>Analitik & Tim Admin</span>
+        </button>
+      </div>
+
+      {/* TAB 1: MANAGE WORKS */}
+      {activeTab === 'manage' && (
+        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+          <div className="p-5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="relative flex-1 max-w-md">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={tableSearch}
+                onChange={(e) => setTableSearch(e.target.value)}
+                placeholder="Cari judul, pembuat, sekolah, atau label..."
+                className="w-full pl-10 pr-4 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700 focus:bg-white"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <select
+                value={tableCategory}
+                onChange={(e) => setTableCategory(e.target.value)}
+                aria-label="Filter kategori tabel"
+                className="px-3 py-2 text-xs font-medium bg-slate-50 border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-700"
+              >
+                <option value="Semua">Semua Kategori</option>
+                {MPI_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={tableSort}
+                onChange={(e) => setTableSort(e.target.value as SortKey)}
+                aria-label="Urutkan karya"
+                className="px-3 py-2 text-xs font-medium bg-slate-50 border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-700"
+              >
+                <option value="newest">Terbaru</option>
+                <option value="clicks">Klik Terbanyak</option>
+                <option value="title">Judul A–Z</option>
+              </select>
+            </div>
+          </div>
+
+          {filteredWorks.length === 0 ? (
+            <div className="p-12 text-center">
+              <p className="text-sm font-medium text-slate-800 mb-1">
+                Tidak ada data karya yang cocok
+              </p>
+              <p className="text-xs text-slate-500 mb-5">
+                Ubah kata kunci pencarian atau tambah karya MPI baru dari Google Drive.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setTableSearch('');
+                  setTableCategory('Semua');
+                }}
+                className="px-4 py-2 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors"
+              >
+                Reset Filter Tabel
+              </button>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                    <th className="py-3 px-4">Karya MPI</th>
+                    <th className="py-3 px-4">Pembuat & Sekolah</th>
+                    <th className="py-3 px-4">Kategori & Label</th>
+                    <th className="py-3 px-4 text-right">Klik</th>
+                    <th className="py-3 px-4 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {filteredWorks.map((work) => {
+                    const safeUrl = sanitizeExternalUrl(work.appUrl);
+                    return (
+                      <tr key={work.id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-3 min-w-[240px]">
+                            <div className="w-16 h-12 rounded-lg overflow-hidden border border-slate-200 bg-slate-100 shrink-0">
+                              <WorkPreviewImage
+                                src={work.previewImageUrl}
+                                originalDriveUrl={work.originalDriveUrl}
+                                alt={work.title}
+                                title={work.title}
+                                category={work.category}
+                              />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="font-semibold text-slate-900 line-clamp-1">
+                                {work.title}
+                              </p>
+                              <p className="text-xs text-slate-500 line-clamp-1">
+                                {work.description}
+                              </p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 min-w-[180px]">
+                          <p className="font-medium text-slate-800">{work.creatorName}</p>
+                          <p className="text-xs text-slate-500">{work.schoolName}</p>
+                        </td>
+                        <td className="py-3.5 px-4 min-w-[180px]">
+                          <p className="text-xs font-semibold text-blue-700 mb-0.5">
+                            {work.category}
+                          </p>
+                          <p className="text-xs text-slate-500 line-clamp-1">
+                            {work.autoLabels.map((l) => `#${l}`).join(' · ')}
+                          </p>
+                        </td>
+                        <td className="py-3.5 px-4 text-right font-mono tabular-nums font-medium text-slate-900 whitespace-nowrap">
+                          {work.clicks.toLocaleString('id-ID')}
+                        </td>
+                        <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            {safeUrl && (
+                              <a
+                                href={safeUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Buka tautan aplikasi"
+                                className="p-2 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors"
+                              >
+                                <ExternalLink className="w-4 h-4" />
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleStartEdit(work)}
+                              disabled={work.isStarterPreview}
+                              title="Sunting karya"
+                              className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 disabled:opacity-40 rounded-lg transition-colors"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleResetClicks(work)}
+                              disabled={work.isStarterPreview || work.clicks === 0}
+                              title="Reset hitungan klik"
+                              className="p-2 text-slate-500 hover:text-amber-700 hover:bg-amber-50 disabled:opacity-40 rounded-lg transition-colors"
+                            >
+                              <RotateCcw className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(work)}
+                              disabled={work.isStarterPreview}
+                              title="Hapus karya"
+                              className="p-2 text-slate-500 hover:text-red-700 hover:bg-red-50 disabled:opacity-40 rounded-lg transition-colors"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: INPUT DRIVE & CSV IMPORTER */}
+      {activeTab === 'input' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          {/* Left: Single Entry Form */}
+          <form
+            onSubmit={handleSubmitForm}
+            className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 md:p-8 space-y-5"
+          >
+            <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-100">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  {editingId ? 'Sunting Entri Karya MPI' : 'Tambah Karya dari Link Google Drive'}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Tautan gambar Google Drive otomatis dikonversi menjadi pratinjau galeri.
+                </p>
+              </div>
+              {editingId && (
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  className="text-xs font-medium text-slate-600 hover:text-slate-900 px-3 py-1.5 bg-slate-100 rounded-lg"
+                >
+                  Batal Edit
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Judul Karya MPI
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={160}
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="Contoh: Simulasi Tata Surya & Gravitasi Interaktif"
+                  className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Nama Pembuat
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={120}
+                  value={creatorName}
+                  onChange={(e) => setCreatorName(e.target.value)}
+                  placeholder="Contoh: Siti Rahmawati, S.Pd."
+                  className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Asal Sekolah
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={160}
+                  value={schoolName}
+                  onChange={(e) => setSchoolName(e.target.value)}
+                  placeholder="Contoh: SMP Negeri 2 Malang"
+                  className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Kategori
+                </label>
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value as MpiCategory)}
+                  className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-700"
+                >
+                  {MPI_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Tautan Link Aplikasi MPI
+                </label>
+                <input
+                  type="url"
+                  required
+                  maxLength={1000}
+                  value={appUrl}
+                  onChange={(e) => setAppUrl(e.target.value)}
+                  placeholder="https://drive.google.com/... atau https://..."
+                  className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Link Gambar Preview (Google Drive / URL Gambar)
+                </label>
+                <input
+                  type="text"
+                  maxLength={1000}
+                  value={driveInputUrl}
+                  onChange={(e) => setDriveInputUrl(e.target.value)}
+                  placeholder="Tempel link Google Drive (contoh: https://drive.google.com/file/d/.../view)"
+                  className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                />
+                {drivePreview.isDriveLink && (
+                  <p className="mt-1.5 text-xs text-emerald-700 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>
+                      ID Google Drive terdeteksi ({drivePreview.driveFileId}) — dikonversi ke pratinjau gambar langsung.
+                    </span>
+                  </p>
+                )}
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Deskripsi Singkat
+                </label>
+                <textarea
+                  required
+                  rows={3}
+                  maxLength={1000}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Jelaskan tujuan pembelajaran, fitur interaktif utama, dan sasaran kelas..."
+                  className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                />
+              </div>
+            </div>
+
+            {/* Hybrid Auto-Labeling Section */}
+            <div className="pt-3 border-t border-slate-100">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div>
+                  <span className="text-xs font-semibold text-slate-800 block">
+                    Label Otomatis (Kata Kunci + AI Gemini Opsional)
+                  </span>
+                  <span className="text-xs text-slate-500">
+                    Terdeteksi otomatis dari judul, deskripsi, dan sekolah (maks. 6 label).
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAiAutoLabel}
+                  disabled={isAiLabeling}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{isAiLabeling ? 'Menganalisis...' : 'Sarankan Label AI'}</span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 mb-3">
+                {activeLabels.map((lbl) => (
+                  <span
+                    key={lbl}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-700 bg-slate-100 rounded-md"
+                  >
+                    <span>#{lbl}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveLabel(lbl)}
+                      aria-label={`Hapus label ${lbl}`}
+                      className="text-slate-400 hover:text-slate-800"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+                {customLabels !== null && (
+                  <button
+                    type="button"
+                    onClick={() => setCustomLabels(null)}
+                    className="text-xs text-blue-700 hover:underline ml-1"
+                  >
+                    Reset ke otomatis
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  maxLength={40}
+                  value={newLabelText}
+                  onChange={(e) => setNewLabelText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddManualLabel();
+                    }
+                  }}
+                  placeholder="Tambah label tambahan..."
+                  className="flex-1 px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddManualLabel}
+                  className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+                >
+                  Tambah Label
+                </button>
+              </div>
+            </div>
+
+            <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={resetForm}
+                className="px-4 py-2.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+              >
+                Bersihkan Form
+              </button>
+              <button
+                type="submit"
+                disabled={isSavingForm}
+                className="px-5 py-2.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors"
+              >
+                {isSavingForm
+                  ? 'Menyimpan...'
+                  : editingId
+                  ? 'Simpan Perubahan'
+                  : 'Terbitkan ke Galeri'}
+              </button>
+            </div>
+          </form>
+
+          {/* Right: Live Preview & Bulk CSV / Google Sheets Importer */}
+          <div className="lg:col-span-5 space-y-6">
+            {/* Live Preview Card */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-6">
+              <h3 className="text-sm font-bold text-slate-900 mb-3">
+                Pratinjau Kartu Galeri
+              </h3>
+              <div className="aspect-[4/3] rounded-xl overflow-hidden border border-slate-200 bg-slate-100 mb-4">
+                <WorkPreviewImage
+                  src={drivePreview.previewUrl}
+                  originalDriveUrl={driveInputUrl}
+                  alt={title || 'Pratinjau karya MPI'}
+                  title={title || 'Judul Karya MPI'}
+                  category={category}
+                />
+              </div>
+              <p className="text-xs font-semibold text-blue-700 mb-1">{category}</p>
+              <p className="text-base font-bold text-slate-900 mb-1">
+                {title || 'Judul Karya MPI Anda'}
+              </p>
+              <p className="text-xs text-slate-500">
+                {(creatorName || 'Nama Pembuat') + ' · ' + (schoolName || 'Asal Sekolah')}
+              </p>
+            </div>
+
+            {/* Bulk CSV / Google Sheets Import */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <FileSpreadsheet className="w-4 h-4 text-blue-700" />
+                    <span>Impor Massal CSV / Google Sheets</span>
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Unggah file CSV atau salin langsung baris dari Google Sheets hasil pengumpulan link Drive.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCsvRawText(SAMPLE_CSV_TEMPLATE);
+                    setCsvPreviewRows(parseCsvOrTsv(SAMPLE_CSV_TEMPLATE));
+                  }}
+                  className="text-xs font-medium text-blue-700 hover:underline whitespace-nowrap shrink-0"
+                >
+                  Isi Contoh
+                </button>
+              </div>
+
+              <label className="block border border-dashed border-slate-300 hover:border-blue-600 rounded-xl p-4 text-center cursor-pointer bg-slate-50 transition-colors">
+                <span className="text-xs font-semibold text-slate-700 block">
+                  Pilih File .CSV dari Komputer
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  Kolom: Judul, Pembuat, Sekolah, Kategori, Deskripsi, Link Drive Gambar, Link Aplikasi
+                </span>
+                <input
+                  type="file"
+                  accept=".csv,.tsv,.txt"
+                  onChange={handleCsvFileUpload}
+                  className="hidden"
+                />
+              </label>
+
+              <textarea
+                rows={4}
+                value={csvRawText}
+                onChange={(e) => setCsvRawText(e.target.value)}
+                placeholder="Atau tempel teks CSV / salinan sel Google Sheets di sini..."
+                className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+              />
+
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={handleParseCsvText}
+                  disabled={!csvRawText.trim()}
+                  className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 rounded-lg transition-colors"
+                >
+                  Pratinjau & Validasi Baris
+                </button>
+                {csvPreviewRows.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleBulkImport}
+                    disabled={isImportingCsv || csvPreviewRows.every((r) => !r.isValid)}
+                    className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-lg transition-colors"
+                  >
+                    {isImportingCsv
+                      ? 'Mengimpor...'
+                      : `Impor ${csvPreviewRows.filter((r) => r.isValid).length} Karya Valid`}
+                  </button>
+                )}
+              </div>
+
+              {csvPreviewRows.length > 0 && (
+                <div className="border-t border-slate-200 pt-3 space-y-2 max-h-60 overflow-y-auto">
+                  {csvPreviewRows.map((row) => (
+                    <div
+                      key={row.rowNumber}
+                      className={`p-2.5 rounded-lg border text-xs ${
+                        row.isValid
+                          ? 'bg-emerald-50/50 border-emerald-200 text-slate-800'
+                          : 'bg-red-50/60 border-red-200 text-red-800'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 font-semibold">
+                        <span className="truncate">
+                          Baris {row.rowNumber}: {row.title || '(Tanpa Judul)'}
+                        </span>
+                        <span className="shrink-0">
+                          {row.isValid ? 'Siap Impor' : 'Perlu Perbaikan'}
+                        </span>
+                      </div>
+                      {row.isValid ? (
+                        <p className="text-[11px] text-slate-600 mt-0.5 truncate">
+                          {row.creatorName} · {row.category} · Label: {row.autoLabels.join(', ')}
+                        </p>
+                      ) : (
+                        <p className="text-[11px] text-red-700 mt-0.5">
+                          {row.errors.join('; ')}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: ANALYTICS & ADMIN TEAM */}
+      {activeTab === 'analytics' && (
+        <div className="space-y-8">
+          {/* 4 KPI Strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-white border border-slate-200 rounded-xl p-5">
+              <p className="text-xs font-medium text-slate-500 mb-1">Total Karya MPI</p>
+              <p className="text-2xl md:text-3xl font-bold text-slate-900 font-mono tabular-nums">
+                {analytics.totalWorks.toLocaleString('id-ID')}
+              </p>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-5">
+              <p className="text-xs font-medium text-slate-500 mb-1">Total Klik Aplikasi</p>
+              <p className="text-2xl md:text-3xl font-bold text-blue-700 font-mono tabular-nums">
+                {analytics.totalClicks.toLocaleString('id-ID')}
+              </p>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-5">
+              <p className="text-xs font-medium text-slate-500 mb-1">Rata-rata Klik / Karya</p>
+              <p className="text-2xl md:text-3xl font-bold text-slate-900 font-mono tabular-nums">
+                {analytics.avgClicks.toFixed(1)}
+              </p>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-5">
+              <p className="text-xs font-medium text-slate-500 mb-1">Sekolah Partisipan</p>
+              <p className="text-2xl md:text-3xl font-bold text-slate-900 font-mono tabular-nums">
+                {analytics.uniqueSchools.toLocaleString('id-ID')}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            {/* Clicks by Category */}
+            <div className="lg:col-span-6 bg-white border border-slate-200 rounded-2xl p-6">
+              <h2 className="text-base font-bold text-slate-900 mb-1">
+                Performa Klik per Kategori
+              </h2>
+              <p className="text-xs text-slate-500 mb-6">
+                Perbandingan jumlah karya dan total klik tautan aplikasi pada tiap rumpun materi.
+              </p>
+              <div className="space-y-4">
+                {analytics.categoryBreakdown.map((item) => {
+                  const pct = Math.round((item.clicks / analytics.maxCategoryClicks) * 100);
+                  return (
+                    <div key={item.category}>
+                      <div className="flex items-center justify-between text-xs mb-1.5">
+                        <span className="font-semibold text-slate-800">
+                          {item.category}{' '}
+                          <span className="font-normal text-slate-500">
+                            ({item.count} karya)
+                          </span>
+                        </span>
+                        <span className="font-mono tabular-nums font-semibold text-slate-900">
+                          {item.clicks.toLocaleString('id-ID')} klik
+                        </span>
+                      </div>
+                      <div className="h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-blue-700 rounded-full transition-all duration-300"
+                          style={{ width: `${Math.max(item.clicks > 0 ? 4 : 0, pct)}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Top 5 Popular Works */}
+            <div className="lg:col-span-6 bg-white border border-slate-200 rounded-2xl p-6">
+              <h2 className="text-base font-bold text-slate-900 mb-1">
+                5 Karya Paling Banyak Dikunjungi
+              </h2>
+              <p className="text-xs text-slate-500 mb-6">
+                Peringkat karya MPI berdasarkan total klik tombol tautan aplikasi.
+              </p>
+              <div className="divide-y divide-slate-100">
+                {analytics.topWorks.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-4"
+                  >
+                    <div className="flex items-baseline gap-3 min-w-0">
+                      <span className="text-xs font-mono tabular-nums text-slate-400 shrink-0">
+                        0{idx + 1}.
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-slate-900 truncate">
+                          {item.title}
+                        </p>
+                        <p className="text-xs text-slate-500 truncate">
+                          {item.creatorName} · {item.schoolName}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="text-xs font-mono tabular-nums font-semibold text-blue-700 shrink-0">
+                      {item.clicks.toLocaleString('id-ID')} klik
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Admin Access Management */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-6">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 mb-5 border-b border-slate-100">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Pengelola Admin Terotorisasi
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Tambahkan alamat email Google rekan panitia pelatihan agar dapat mengelola katalog MPI.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleAddAdmin} className="grid grid-cols-1 sm:grid-cols-12 gap-3 mb-6">
+              <input
+                type="email"
+                required
+                value={newAdminEmail}
+                onChange={(e) => setNewAdminEmail(e.target.value)}
+                placeholder="Email Google admin baru (contoh: guru@belajar.id)"
+                className="sm:col-span-5 px-3.5 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+              />
+              <input
+                type="text"
+                value={newAdminName}
+                onChange={(e) => setNewAdminName(e.target.value)}
+                placeholder="Nama tampilan (opsional)"
+                className="sm:col-span-4 px-3.5 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+              />
+              <button
+                type="submit"
+                disabled={isAddingAdmin}
+                className="sm:col-span-3 inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>{isAddingAdmin ? 'Menambah...' : 'Tambah Admin'}</span>
+              </button>
+            </form>
+
+            <div className="divide-y divide-slate-100 text-sm">
+              <div className="py-3 flex items-center justify-between gap-4">
+                <div>
+                  <p className="font-semibold text-slate-900">{PRIMARY_ADMIN_EMAIL}</p>
+                  <p className="text-xs text-slate-500">Administrator Utama (Default)</p>
+                </div>
+                <span className="text-xs font-medium text-blue-700">Aktif Permanen</span>
+              </div>
+              {admins
+                .filter((a) => a.email !== PRIMARY_ADMIN_EMAIL)
+                .map((admin) => (
+                  <div key={admin.email} className="py-3 flex items-center justify-between gap-4">
+                    <div>
+                      <p className="font-semibold text-slate-900">{admin.email}</p>
+                      <p className="text-xs text-slate-500">{admin.displayName}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveAdmin(admin.email)}
+                      className="text-xs font-medium text-red-700 hover:underline"
+                    >
+                      Cabut Akses
+                    </button>
+                  </div>
+                ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-6 shadow-xl">
+            <h3 className="text-lg font-bold text-slate-900 mb-2">
+              Hapus Karya MPI?
+            </h3>
+            <p className="text-sm text-slate-600 mb-6">
+              Karya <span className="font-semibold text-slate-900">"{deleteTarget.title}"</span> beserta riwayat kliknya akan dihapus permanen dari galeri.
+            </p>
+            <div className="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                disabled={isDeleting}
+                className="px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                disabled={isDeleting}
+                className="px-4 py-2 text-xs font-semibold text-white bg-red-700 hover:bg-red-800 disabled:opacity-60 rounded-lg transition-colors"
+              >
+                {isDeleting ? 'Menghapus...' : 'Ya, Hapus Karya'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

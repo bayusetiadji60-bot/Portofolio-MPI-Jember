@@ -1,0 +1,251 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Primitive Helpers
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailKey(emailKey) {
+      return emailKey is string && emailKey.size() >= 5 && emailKey.size() <= 160 && emailKey.matches('^[a-zA-Z0-9._%+\\-]+@[a-zA-Z0-9.\\-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isPrimaryAdmin() {
+      return isSignedIn() && request.auth.token.email == 'bayusetiadji60@guru.smp.belajar.id';
+    }
+
+    function isAdmin() {
+      return isPrimaryAdmin() || (
+        isSignedIn() &&
+        request.auth.token.email is string &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.token.email))
+      );
+    }
+
+    function isValidCategory(category) {
+      return category in [
+        'Matematika',
+        'IPA & Sains',
+        'Bahasa & Literasi',
+        'IPS & Sejarah',
+        'Seni & Vokasi',
+        'Tematik & Umum'
+      ];
+    }
+
+    function isValidHttpUrl(url) {
+      return url is string && url.size() >= 8 && url.size() <= 1000 && url.matches('^https?://.+');
+    }
+
+    function isValidPreviewUrl(url) {
+      return url is string && url.size() <= 1000 && (
+        url.size() == 0 ||
+        url.matches('^https?://.+') ||
+        url.matches('^/src/assets/images/.+')
+      );
+    }
+
+    function isValidLabelItem(label) {
+      return label is string && label.size() >= 1 && label.size() <= 40;
+    }
+
+    function isValidAutoLabels(labels) {
+      return labels is list &&
+        labels.size() <= 6 &&
+        (labels.size() < 1 || isValidLabelItem(labels[0])) &&
+        (labels.size() < 2 || isValidLabelItem(labels[1])) &&
+        (labels.size() < 3 || isValidLabelItem(labels[2])) &&
+        (labels.size() < 4 || isValidLabelItem(labels[3])) &&
+        (labels.size() < 5 || isValidLabelItem(labels[4])) &&
+        (labels.size() < 6 || isValidLabelItem(labels[5]));
+    }
+
+    function isValidMpiWork(data) {
+      return data.keys().hasAll([
+          'title',
+          'creatorName',
+          'schoolName',
+          'description',
+          'category',
+          'autoLabels',
+          'previewImageUrl',
+          'appUrl',
+          'createdAt',
+          'updatedAt',
+          'createdByUid'
+        ]) &&
+        data.keys().hasOnly([
+          'title',
+          'creatorName',
+          'schoolName',
+          'description',
+          'category',
+          'autoLabels',
+          'previewImageUrl',
+          'originalDriveUrl',
+          'appUrl',
+          'createdAt',
+          'updatedAt',
+          'createdByUid'
+        ]) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        data.creatorName is string && data.creatorName.size() >= 2 && data.creatorName.size() <= 120 &&
+        data.schoolName is string && data.schoolName.size() >= 2 && data.schoolName.size() <= 160 &&
+        data.description is string && data.description.size() >= 5 && data.description.size() <= 1000 &&
+        data.category is string && isValidCategory(data.category) &&
+        isValidAutoLabels(data.autoLabels) &&
+        isValidPreviewUrl(data.previewImageUrl) &&
+        (!('originalDriveUrl' in data) || (data.originalDriveUrl is string && data.originalDriveUrl.size() <= 1000)) &&
+        isValidHttpUrl(data.appUrl) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128;
+    }
+
+    function isValidWorkStats(data, workId) {
+      return data.keys().hasAll(['workId', 'clicks', 'lastClickedAt']) &&
+        data.keys().hasOnly(['workId', 'clicks', 'lastClickedAt']) &&
+        data.workId is string && data.workId == workId &&
+        data.clicks is int && data.clicks >= 0 && data.clicks <= 100000000 &&
+        data.lastClickedAt is timestamp;
+    }
+
+    function isValidAdminUser(data, adminEmail) {
+      return data.keys().hasAll(['email', 'displayName', 'addedByUid', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'displayName', 'addedByUid', 'createdAt']) &&
+        data.email is string && data.email == adminEmail &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.addedByUid is string && data.addedByUid.size() >= 1 && data.addedByUid.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidWorkComment(data, workId) {
+      return data.keys().hasAll(['workId', 'authorName', 'message', 'createdAt']) &&
+        data.keys().hasOnly(['workId', 'authorName', 'affiliation', 'message', 'createdAt']) &&
+        data.workId is string && data.workId == workId &&
+        data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 80 &&
+        (!('affiliation' in data) || (data.affiliation is string && data.affiliation.size() <= 100)) &&
+        data.message is string && data.message.size() >= 3 && data.message.size() <= 500 &&
+        data.createdAt is timestamp;
+    }
+
+    // /works/{workId}
+    match /works/{workId} {
+      allow get: if isValidId(workId);
+      allow list: if true;
+
+      allow create: if isAdmin() &&
+        isValidId(workId) &&
+        isValidMpiWork(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(workId) &&
+        isValidMpiWork(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'creatorName',
+          'schoolName',
+          'description',
+          'category',
+          'autoLabels',
+          'previewImageUrl',
+          'originalDriveUrl',
+          'appUrl',
+          'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(workId);
+
+      // /works/{workId}/comments/{commentId}
+      match /comments/{commentId} {
+        allow get: if isValidId(workId) && isValidId(commentId);
+        allow list: if isValidId(workId);
+
+        allow create: if isValidId(workId) &&
+          isValidId(commentId) &&
+          isValidWorkComment(incoming(), workId) &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/works/$(workId));
+
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(workId) && isValidId(commentId);
+      }
+    }
+
+    // /workStats/{workId}
+    match /workStats/{workId} {
+      allow get: if isValidId(workId);
+      allow list: if true;
+
+      allow create: if isValidId(workId) &&
+        isValidWorkStats(incoming(), workId) &&
+        incoming().lastClickedAt == request.time &&
+        exists(/databases/$(database)/documents/works/$(workId)) && (
+          (isAdmin() && incoming().clicks == 0) ||
+          (incoming().clicks == 1)
+        );
+
+      allow update: if isValidId(workId) &&
+        isValidWorkStats(incoming(), workId) &&
+        incoming().workId == existing().workId &&
+        incoming().lastClickedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['clicks', 'lastClickedAt']) && (
+          isAdmin() ||
+          incoming().clicks == existing().clicks + 1
+        );
+
+      allow delete: if isAdmin() && isValidId(workId);
+    }
+
+    // /admins/{adminEmail}
+    match /admins/{adminEmail} {
+      allow get: if isValidEmailKey(adminEmail) && (
+        isAdmin() ||
+        (isSignedIn() && request.auth.token.email == adminEmail)
+      );
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidEmailKey(adminEmail) &&
+        isValidAdminUser(incoming(), adminEmail) &&
+        incoming().addedByUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidEmailKey(adminEmail) &&
+        isValidAdminUser(incoming(), adminEmail) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().addedByUid == existing().addedByUid &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName']);
+
+      allow delete: if isAdmin() &&
+        isValidEmailKey(adminEmail) &&
+        adminEmail != 'bayusetiadji60@guru.smp.belajar.id';
+    }
+  }
+}

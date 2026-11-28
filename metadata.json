@@ -1,0 +1,6 @@
+{
+  "name": "Galeri Portofolio MPI",
+  "description": "Landing page etalase portofolio Media Pembelajaran Interaktif (MPI) hasil pelatihan dengan filter kategori, pencarian cepat, zoom gambar, pelacakan klik, dan dashboard admin berbasis Google Drive & Firebase.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
