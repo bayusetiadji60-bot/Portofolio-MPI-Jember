@@ -2,8 +2,8 @@ import { MpiWorkWithStats } from '../types/mpi';
 
 export const HERO_SHOWCASE_IMAGES = [
   {
-    src: '/assets/aistudio/Latar_Presentasi_Batik_Daun_Kelor_70ff66ae.png',
-    alt: 'Latar Presentasi Batik Daun Kelor Pelatihan Media Pembelajaran Interaktif Guru SMP Kabupaten Jember',
+    src: '/assets/aistudio/WhatsApp_Image_2026-11-29_at_08.08.21_f5f6e2cc.jpeg',
+    alt: 'Peserta pelatihan Media Pembelajaran Interaktif Guru SMP Kabupaten Jember',
   },
   {
     src: '/assets/aistudio/WhatsApp_Image_2026-11-29_at_08.13.30_4f25928a.jpeg',
