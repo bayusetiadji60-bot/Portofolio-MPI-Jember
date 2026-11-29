@@ -203,6 +203,39 @@ export async function deleteWork(workId: string): Promise<void> {
   }
 }
 
+export async function bulkDeleteWorks(workIds: string[]): Promise<number> {
+  const uniqueIds = Array.from(new Set(workIds)).filter(Boolean);
+  if (uniqueIds.length === 0) return 0;
+
+  try {
+    const commentSnapshots = await Promise.all(
+      uniqueIds.map((id) => getDocs(collection(db, 'works', id, 'comments')))
+    );
+
+    const refsToDelete = [];
+    for (let i = 0; i < uniqueIds.length; i++) {
+      const workId = uniqueIds[i];
+      commentSnapshots[i].docs.forEach((cDoc) => {
+        refsToDelete.push(cDoc.ref);
+      });
+      refsToDelete.push(doc(db, 'works', workId));
+      refsToDelete.push(doc(db, 'workStats', workId));
+    }
+
+    const MAX_OPS_PER_BATCH = 400;
+    for (let i = 0; i < refsToDelete.length; i += MAX_OPS_PER_BATCH) {
+      const slice = refsToDelete.slice(i, i + MAX_OPS_PER_BATCH);
+      const batch = writeBatch(db);
+      slice.forEach((ref) => batch.delete(ref));
+      await batch.commit();
+    }
+
+    return uniqueIds.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, 'works');
+  }
+}
+
 export async function bulkImportWorks(items: WorkPayloadInput[], uid: string): Promise<number> {
   if (items.length === 0) return 0;
   const CHUNK_SIZE = 200;

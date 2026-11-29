@@ -34,6 +34,7 @@ import {
   sanitizeExternalUrl,
 } from '../lib/mpiUtils';
 import {
+  bulkDeleteWorks,
   bulkImportWorks,
   createWork,
   deleteWork,
@@ -55,6 +56,7 @@ interface AdminDashboardProps {
   onSignOut: () => Promise<void>;
   onResetStarterClicks: (workId: string) => void;
   onDeleteStarterWork: (workId: string) => void;
+  onDeleteStarterWorks: (workIds: string[]) => void;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
   onExitAdmin: () => void;
 }
@@ -77,17 +79,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onSignOut,
   onResetStarterClicks,
   onDeleteStarterWork,
+  onDeleteStarterWorks,
   onNotify,
   onExitAdmin,
 }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('manage');
 
-  // Manage Table Filters
+  // Manage Table Filters & Bulk Selection
   const [tableSearch, setTableSearch] = useState('');
   const [tableCategory, setTableCategory] = useState<string>('Semua');
   const [tableSort, setTableSort] = useState<SortKey>('newest');
   const [deleteTarget, setDeleteTarget] = useState<MpiWorkWithStats | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
 
   // Single Work Form State
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -336,11 +342,59 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         await deleteWork(deleteTarget.id);
         onNotify('success', `Karya "${deleteTarget.title}" berhasil dihapus.`);
       }
+      setSelectedIds((prev) => prev.filter((id) => id !== deleteTarget.id));
       setDeleteTarget(null);
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Gagal menghapus karya.');
     } finally {
       setIsDeleting(false);
+    }
+  };
+
+  const selectedWorks = useMemo(
+    () => works.filter((w) => selectedIds.includes(w.id)),
+    [works, selectedIds]
+  );
+
+  const allFilteredSelected =
+    filteredWorks.length > 0 && filteredWorks.every((w) => selectedIds.includes(w.id));
+
+  const toggleSelectWork = (workId: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(workId) ? prev.filter((id) => id !== workId) : [...prev, workId]
+    );
+  };
+
+  const toggleSelectAllFiltered = () => {
+    const visibleIds = filteredWorks.map((w) => w.id);
+    if (allFilteredSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+    }
+  };
+
+  const handleConfirmBulkDelete = async () => {
+    if (selectedWorks.length === 0) return;
+    setIsBulkDeleting(true);
+    try {
+      const starterIds = selectedWorks.filter((w) => w.isStarterPreview).map((w) => w.id);
+      const cloudIds = selectedWorks.filter((w) => !w.isStarterPreview).map((w) => w.id);
+
+      if (starterIds.length > 0) {
+        onDeleteStarterWorks(starterIds);
+      }
+      if (cloudIds.length > 0) {
+        await bulkDeleteWorks(cloudIds);
+      }
+
+      onNotify('success', `${selectedWorks.length} karya MPI berhasil dihapus permanen.`);
+      setSelectedIds([]);
+      setIsBulkDeleteOpen(false);
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Gagal menghapus karya terpilih.');
+    } finally {
+      setIsBulkDeleting(false);
     }
   };
 
@@ -681,6 +735,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
 
+          {selectedWorks.length > 0 && (
+            <div className="px-5 py-3 bg-blue-50/90 border-b border-blue-200 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 text-xs">
+                <span className="font-semibold text-blue-900 font-mono tabular-nums">
+                  {selectedWorks.length} karya dipilih
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds([])}
+                  className="font-medium text-slate-600 hover:text-slate-900 underline"
+                >
+                  Batal pilih
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsBulkDeleteOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-red-700 hover:bg-red-800 rounded-lg transition-colors whitespace-nowrap"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Hapus Terpilih ({selectedWorks.length})</span>
+              </button>
+            </div>
+          )}
+
           {filteredWorks.length === 0 ? (
             <div className="p-12 text-center">
               <p className="text-sm font-medium text-slate-800 mb-1">
@@ -705,6 +784,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                    <th className="py-3 pl-4 pr-2 w-10">
+                      <input
+                        type="checkbox"
+                        checked={allFilteredSelected}
+                        onChange={toggleSelectAllFiltered}
+                        aria-label="Pilih semua karya yang ditampilkan"
+                        className="w-4 h-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700 cursor-pointer"
+                      />
+                    </th>
                     <th className="py-3 px-4">Karya MPI</th>
                     <th className="py-3 px-4">Pembuat & Sekolah</th>
                     <th className="py-3 px-4">Kategori & Label</th>
@@ -715,8 +803,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <tbody className="divide-y divide-slate-100 text-sm">
                   {filteredWorks.map((work) => {
                     const safeUrl = sanitizeExternalUrl(work.appUrl);
+                    const isChecked = selectedIds.includes(work.id);
                     return (
-                      <tr key={work.id} className="hover:bg-slate-50/70 transition-colors">
+                      <tr
+                        key={work.id}
+                        className={`transition-colors ${
+                          isChecked ? 'bg-blue-50/40' : 'hover:bg-slate-50/70'
+                        }`}
+                      >
+                        <td className="py-3.5 pl-4 pr-2 w-10 align-middle">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleSelectWork(work.id)}
+                            aria-label={`Pilih ${work.title}`}
+                            className="w-4 h-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700 cursor-pointer"
+                          />
+                        </td>
                         <td className="py-3.5 px-4">
                           <div className="flex items-center gap-3 min-w-[240px]">
                             <div className="w-16 h-12 rounded-lg overflow-hidden border border-slate-200 bg-slate-100 shrink-0">
@@ -1342,6 +1445,54 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 className="px-4 py-2 text-xs font-semibold text-white bg-red-700 hover:bg-red-800 disabled:opacity-60 rounded-lg transition-colors"
               >
                 {isDeleting ? 'Menghapus...' : 'Ya, Hapus Karya'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Delete Confirmation Modal */}
+      {isBulkDeleteOpen && selectedWorks.length > 0 && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-6 shadow-xl">
+            <h3 className="text-lg font-bold text-slate-900 mb-2">
+              Hapus {selectedWorks.length} Karya MPI Terpilih?
+            </h3>
+            <p className="text-sm text-slate-600 mb-3">
+              Semua karya berikut beserta riwayat klik dan komentarnya akan dihapus permanen dari galeri:
+            </p>
+            <ul className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-xl p-3 mb-6 space-y-1.5 max-h-36 overflow-y-auto">
+              {selectedWorks.slice(0, 4).map((item) => (
+                <li key={item.id} className="truncate font-medium">
+                  • {item.title}
+                </li>
+              ))}
+              {selectedWorks.length > 4 && (
+                <li className="text-slate-500">
+                  ...dan {selectedWorks.length - 4} karya lainnya
+                </li>
+              )}
+            </ul>
+            <div className="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setIsBulkDeleteOpen(false)}
+                disabled={isBulkDeleting}
+                className="px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmBulkDelete}
+                disabled={isBulkDeleting}
+                className="px-4 py-2 text-xs font-semibold text-white bg-red-700 hover:bg-red-800 disabled:opacity-60 rounded-lg transition-colors"
+              >
+                {isBulkDeleting ? 'Menghapus...' : `Ya, Hapus ${selectedWorks.length} Karya`}
               </button>
             </div>
           </div>

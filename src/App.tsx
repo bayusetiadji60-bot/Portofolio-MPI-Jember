@@ -242,6 +242,19 @@ function AppContent() {
     });
   };
 
+  const handleDeleteStarterWorks = (workIds: string[]) => {
+    if (workIds.length === 0) return;
+    setHiddenStarterIds((prev) => {
+      const next = Array.from(new Set([...prev, ...workIds]));
+      try {
+        localStorage.setItem('mpi_hidden_starter_ids', JSON.stringify(next));
+      } catch {
+        // Ignore storage error
+      }
+      return next;
+    });
+  };
+
   const handleAddStarterComment = (workId: string, comment: WorkComment) => {
     setStarterComments((prev) => ({
       ...prev,
@@ -398,6 +411,7 @@ function AppContent() {
               onSignOut={handleSignOut}
               onResetStarterClicks={handleResetStarterClicks}
               onDeleteStarterWork={handleDeleteStarterWork}
+              onDeleteStarterWorks={handleDeleteStarterWorks}
               onNotify={showToast}
               onExitAdmin={() => setViewMode('gallery')}
             />
