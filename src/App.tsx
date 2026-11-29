@@ -8,7 +8,8 @@ import {
   subscribeWorks,
   subscribeWorkStats,
 } from './lib/mpiRepository';
-import { HERO_SHOWCASE_IMAGES, STARTER_MPI_WORKS } from './data/starterWorks';
+import { ATTACHED_MPI_CSV_PATH, HERO_SHOWCASE_IMAGES, STARTER_MPI_WORKS } from './data/starterWorks';
+import { parseCsvOrTsv } from './lib/mpiUtils';
 import {
   MPI_CATEGORIES,
   MpiWork,
@@ -52,7 +53,11 @@ function AppContent() {
     }
   });
   const [starterComments, setStarterComments] = useState<Record<string, WorkComment[]>>({});
+  const [csvStarterWorks, setCsvStarterWorks] = useState<
+    Omit<MpiWorkWithStats, 'createdAt' | 'updatedAt' | 'lastClickedAt'>[] | null
+  >(null);
   const [isLoadingWorks, setIsLoadingWorks] = useState(true);
+  const [isLoadingPresetCsv, setIsLoadingPresetCsv] = useState(true);
 
   // Gallery Filter & Search State
   const [searchQuery, setSearchQuery] = useState('');
@@ -119,6 +124,45 @@ function AppContent() {
     };
   }, []);
 
+  // Load & parse attached Jember MPI CSV for automatic portfolio display
+  useEffect(() => {
+    let active = true;
+    fetch(ATTACHED_MPI_CSV_PATH)
+      .then((res) => (res.ok ? res.text() : ''))
+      .then((csvText) => {
+        if (!active || !csvText.trim()) return;
+        const parsed = parseCsvOrTsv(csvText)
+          .filter((row) => row.isValid)
+          .map((row) => ({
+            id: `csv_jember_${row.rowNumber}`,
+            title: row.title,
+            creatorName: row.creatorName,
+            schoolName: row.schoolName,
+            description: row.description,
+            category: row.category,
+            autoLabels: row.autoLabels,
+            previewImageUrl: row.previewImageUrl,
+            originalDriveUrl: row.originalDriveUrl,
+            appUrl: row.appUrl,
+            createdByUid: 'csv-preset',
+            clicks: 0,
+            isStarterPreview: true,
+          }));
+        if (parsed.length > 0) {
+          setCsvStarterWorks(parsed);
+        }
+      })
+      .catch(() => {
+        // Fallback silently to STARTER_MPI_WORKS if local CSV cannot be loaded
+      })
+      .finally(() => {
+        if (active) setIsLoadingPresetCsv(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // Auth listener & Admin verification
   useEffect(() => {
     const unsubAuth = onAuthStateChanged(auth, async (nextUser) => {
@@ -143,7 +187,7 @@ function AppContent() {
 
   const hasCloudWorks = cloudWorks.length > 0;
 
-  // Merge works with stats (use curated starter works if cloud DB has no entries yet)
+  // Merge works with stats (auto-populate from attached CSV if cloud DB has no entries yet)
   const mergedWorks: MpiWorkWithStats[] = useMemo(() => {
     if (hasCloudWorks) {
       return cloudWorks.map((work) => {
@@ -156,14 +200,15 @@ function AppContent() {
       });
     }
 
-    return STARTER_MPI_WORKS.filter((item) => !hiddenStarterIds.includes(item.id)).map((item) => ({
+    const fallbackList = csvStarterWorks && csvStarterWorks.length > 0 ? csvStarterWorks : STARTER_MPI_WORKS;
+    return fallbackList.filter((item) => !hiddenStarterIds.includes(item.id)).map((item) => ({
       ...item,
       createdAt: null,
       updatedAt: null,
       lastClickedAt: null,
       clicks: Math.max(0, item.clicks + (starterClicks[item.id] ?? 0)),
     }));
-  }, [hasCloudWorks, cloudWorks, statsMap, starterClicks, hiddenStarterIds]);
+  }, [hasCloudWorks, cloudWorks, statsMap, csvStarterWorks, starterClicks, hiddenStarterIds]);
 
   // Keep zoomed work synced with live click count updates
   const activeZoomWork = useMemo(() => {
@@ -222,7 +267,9 @@ function AppContent() {
   };
 
   const handleResetStarterClicks = (workId: string) => {
-    const starterItem = STARTER_MPI_WORKS.find((w) => w.id === workId);
+    const starterItem =
+      (csvStarterWorks ?? []).find((w) => w.id === workId) ??
+      STARTER_MPI_WORKS.find((w) => w.id === workId);
     const baseClicks = starterItem?.clicks ?? 0;
     setStarterClicks((prev) => ({
       ...prev,
@@ -691,7 +738,7 @@ function AppContent() {
               </div>
 
               {/* Gallery Grid */}
-              {isLoadingWorks ? (
+              {isLoadingWorks || (!hasCloudWorks && isLoadingPresetCsv) ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
                   {[1, 2, 3].map((idx) => (
                     <div

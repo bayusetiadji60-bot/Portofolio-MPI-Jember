@@ -1,5 +1,7 @@
 import { MpiWorkWithStats } from '../types/mpi';
 
+export const ATTACHED_MPI_CSV_PATH = '/assets/aistudio/mpi_jember_1_258c8341.csv';
+
 export const HERO_SHOWCASE_IMAGES = [
   {
     src: '/assets/aistudio/WhatsApp_Image_2026-11-29_at_08.08.21_f5f6e2cc.jpeg',

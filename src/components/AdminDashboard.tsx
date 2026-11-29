@@ -470,7 +470,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (!user) return;
     setIsSeedingStarter(true);
     try {
-      const payloads: WorkPayloadInput[] = STARTER_MPI_WORKS.map((w) => ({
+      const sourceWorks = works.length > 0 ? works : STARTER_MPI_WORKS;
+      const payloads: WorkPayloadInput[] = sourceWorks.map((w) => ({
         title: w.title,
         creatorName: w.creatorName,
         schoolName: w.schoolName,
@@ -482,9 +483,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         appUrl: w.appUrl,
       }));
       const count = await bulkImportWorks(payloads, user.uid);
-      onNotify('success', `${count} karya contoh pelatihan berhasil disimpan ke Firestore.`);
+      onNotify('success', `${count} karya MPI berhasil disimpan ke Cloud Firestore.`);
     } catch (err) {
-      onNotify('error', err instanceof Error ? err.message : 'Gagal memuat karya contoh.');
+      onNotify('error', err instanceof Error ? err.message : 'Gagal menyimpan data karya ke cloud.');
     } finally {
       setIsSeedingStarter(false);
     }
@@ -639,7 +640,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               Database Cloud Firestore Masih Kosong
             </h2>
             <p className="text-xs text-slate-600">
-              Saat ini galeri publik menampilkan 4 karya pratinjau awal. Tambahkan karya baru dari Google Drive, impor CSV, atau simpan 4 karya contoh ke Cloud Firestore.
+              Saat ini galeri publik menampilkan {works.length} karya otomatis dari data CSV pelatihan. Simpan ke Cloud Firestore agar pelacakan klik dan komentar tersimpan permanen.
             </p>
           </div>
           <button
@@ -648,7 +649,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             disabled={isSeedingStarter}
             className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
-            {isSeedingStarter ? 'Menyimpan...' : 'Simpan 4 Karya Contoh ke Cloud'}
+            {isSeedingStarter ? 'Menyimpan...' : `Simpan ${works.length} Karya ke Cloud`}
           </button>
         </div>
       )}
@@ -1223,7 +1224,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   Pilih File .CSV dari Komputer
                 </span>
                 <span className="text-[11px] text-slate-500">
-                  Kolom: Judul Karya, Pembuat, Asal Sekolah, Kategori, Deskripsi, Link Gambar Google Drive, Link Aplikasi MPI
+                  Mendukung format CSV Jember (Nama; Sekolah; Mapel; Jenis; Link publikasi MPI; Link html; Deskripsi) maupun format standar
                 </span>
                 <input
                   type="file"

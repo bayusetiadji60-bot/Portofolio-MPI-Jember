@@ -28,10 +28,15 @@ export function extractGoogleDriveFileId(rawUrl: string): string | null {
   return null;
 }
 
-export function convertDriveUrlToPreview(rawUrl: string): DriveParseResult {
+export function convertDriveUrlToPreview(rawUrl: string, isHtmlReference = false): DriveParseResult {
   const trimmed = rawUrl.trim();
-  if (!trimmed) {
+  if (!trimmed || trimmed === '-' || /^belum$/i.test(trimmed) || /^tidak ada$/i.test(trimmed)) {
     return { previewUrl: '', driveFileId: null, isDriveLink: false };
+  }
+
+  // Google Drive folder links do not have direct image thumbnails
+  if (/drive\.google\.com\/(?:drive\/)?(?:u\/\d+\/)?folders\//i.test(trimmed)) {
+    return { previewUrl: '', driveFileId: null, isDriveLink: true };
   }
 
   const fileId = extractGoogleDriveFileId(trimmed);
@@ -41,6 +46,12 @@ export function convertDriveUrlToPreview(rawUrl: string): DriveParseResult {
       driveFileId: fileId,
       isDriveLink: true,
     };
+  }
+
+  // If the column is specifically "Link html" and contains a webpage URL (not an image),
+  // leave previewUrl empty so WorkPreviewImage renders the clean fallback card without broken img requests.
+  if (isHtmlReference && !/\.(png|jpe?g|webp|gif|svg)(\?.*)?$/i.test(trimmed)) {
+    return { previewUrl: '', driveFileId: null, isDriveLink: false };
   }
 
   return {
@@ -58,10 +69,23 @@ export function getAlternativeDriveImageUrl(rawUrl: string): string | null {
 
 export function sanitizeExternalUrl(rawUrl: string): string {
   const trimmed = rawUrl.trim();
-  if (!trimmed) return '';
+  if (!trimmed || trimmed === '-' || /^belum$/i.test(trimmed) || /^tidak ada$/i.test(trimmed)) {
+    return '';
+  }
+
+  // Handle cells containing multiple comma- or whitespace-separated URLs by picking the first candidate
+  const firstCandidate = trimmed.split(/[\s,]+/)[0]?.trim() ?? '';
+  if (!firstCandidate) return '';
+
+  const candidate =
+    !/^https?:\/\//i.test(firstCandidate) &&
+    /^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#].*)?$/i.test(firstCandidate)
+      ? `https://${firstCandidate}`
+      : firstCandidate;
+
   try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+    const parsed = new URL(candidate);
+    if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname.includes('.')) {
       return parsed.toString();
     }
   } catch {
@@ -73,7 +97,7 @@ export function sanitizeExternalUrl(rawUrl: string): string {
 export function sanitizePreviewUrl(rawUrl: string): string {
   const trimmed = rawUrl.trim();
   if (!trimmed) return '';
-  if (trimmed.startsWith('/src/assets/images/')) {
+  if (trimmed.startsWith('/src/assets/images/') || trimmed.startsWith('/assets/')) {
     return trimmed;
   }
   return sanitizeExternalUrl(trimmed);
@@ -88,7 +112,7 @@ const KEYWORD_LABEL_RULES: Array<{ label: string; keywords: string[] }> = [
   { label: 'Video & Audio', keywords: ['video', 'audio', 'suara', 'narasi', 'podcast', 'dubbing'] },
   { label: 'Storytelling', keywords: ['cerita', 'dongeng', 'komik', 'literasi', 'bacaan', 'story'] },
   { label: 'Atlas & Peta', keywords: ['peta', 'atlas', 'geografi', 'sejarah', 'nusantara', 'timeline', 'linimasa'] },
-  { label: 'SD', keywords: ['sd ', 'sdn', 'sdit', 'mi ', 'sekolah dasar', 'kelas 1', 'kelas 2', 'kelas 3', 'kelas 4', 'kelas 5', 'kelas 6'] },
+  { label: 'SD', keywords: [' sd ', 'sdn ', 'sdit ', ' sekolah dasar', 'kelas 1 ', 'kelas 2 ', 'kelas 3 ', 'kelas 4 ', 'kelas 5 ', 'kelas 6 '] },
   { label: 'SMP', keywords: ['smp', 'smpn', 'smpit', 'mts', 'kelas 7', 'kelas 8', 'kelas 9'] },
   { label: 'SMA/SMK', keywords: ['sma', 'sman', 'smk', 'smkn', 'ma ', 'man ', 'kelas 10', 'kelas 11', 'kelas 12'] },
   { label: 'STEM', keywords: ['fisika', 'kimia', 'biologi', 'sel', 'tata surya', 'listrik', 'algoritma', 'coding', 'robot'] },
@@ -138,23 +162,73 @@ export function generateKeywordLabels(params: {
   return matched.slice(0, 6);
 }
 
-export function normalizeCategory(raw: string): MpiCategory {
+export function normalizeCategory(raw: string, fallbackContext = ''): MpiCategory {
   const val = raw.trim().toLowerCase();
-  if (val.includes('matematika') || val.includes('math') || val.includes('hitung')) return 'Matematika';
-  if (val.includes('ipa') || val.includes('sains') || val.includes('fisika') || val.includes('biologi') || val.includes('kimia')) {
-    return 'IPA & Sains';
-  }
-  if (val.includes('bahasa') || val.includes('literasi') || val.includes('sastra') || val.includes('inggris') || val.includes('indonesia')) {
-    return 'Bahasa & Literasi';
-  }
-  if (val.includes('ips') || val.includes('sejarah') || val.includes('geografi') || val.includes('ekonomi') || val.includes('ppkn')) {
-    return 'IPS & Sejarah';
-  }
-  if (val.includes('seni') || val.includes('vokasi') || val.includes('tik') || val.includes('informatika') || val.includes('desain') || val.includes('prakarya')) {
-    return 'Seni & Vokasi';
-  }
+  const check = (text: string): MpiCategory | null => {
+    if (!text) return null;
+    if (text.includes('matematika') || text.includes('math') || text.includes('hitung') || text.includes('aljabar') || text.includes('statistika')) {
+      return 'Matematika';
+    }
+    if (text.includes('ipa') || text.includes('ilmu pengetahuan alam') || text.includes('sains') || text.includes('fisika') || text.includes('biologi') || text.includes('kimia') || text.includes('ekosistem') || text.includes('listrik') || text.includes('tanah')) {
+      return 'IPA & Sains';
+    }
+    if (
+      text.includes('bahasa') ||
+      text.includes('b inggris') ||
+      text.includes('literasi') ||
+      text.includes('sastra') ||
+      text.includes('inggris') ||
+      text.includes('indonesia') ||
+      text.includes('jawa') ||
+      text.includes('daerah') ||
+      text.includes('macapat') ||
+      text.includes('pariwara')
+    ) {
+      return 'Bahasa & Literasi';
+    }
+    if (
+      text.includes('ips') ||
+      text.includes('ilmu pengetahuan sosial') ||
+      text.includes('sejarah') ||
+      text.includes('geografi') ||
+      text.includes('ekonomi') ||
+      text.includes('ppkn') ||
+      text.includes('pancasila') ||
+      text.includes('norma') ||
+      text.includes('mitigasi')
+    ) {
+      return 'IPS & Sejarah';
+    }
+    if (
+      text.includes('seni') ||
+      text.includes('sbk') ||
+      text.includes('vokasi') ||
+      text.includes('tik') ||
+      text.includes('informatika') ||
+      text.includes('desain') ||
+      text.includes('prakarya') ||
+      text.includes('kerajinan') ||
+      text.includes('pjok') ||
+      text.includes('jasmani') ||
+      text.includes('olahraga')
+    ) {
+      return 'Seni & Vokasi';
+    }
+    return null;
+  };
+
+  const fromSubject = check(val);
+  if (fromSubject) return fromSubject;
+
   const exact = MPI_CATEGORIES.find((cat) => cat.toLowerCase() === val);
-  return exact ?? 'Tematik & Umum';
+  if (exact) return exact;
+
+  if (!val && fallbackContext) {
+    const fromDesc = check(fallbackContext.toLowerCase());
+    if (fromDesc) return fromDesc;
+  }
+
+  return 'Tematik & Umum';
 }
 
 function splitDelimitedRows(text: string, delimiter: string): string[][] {
@@ -231,7 +305,9 @@ export function parseCsvOrTsv(rawText: string): CsvImportRow[] {
       col.includes('nama') ||
       col.includes('sekolah') ||
       col.includes('kategori') ||
+      col.includes('pelajaran') ||
       col.includes('deskripsi') ||
+      col.includes('publikasi') ||
       col.includes('aplikasi') ||
       col.includes('link') ||
       col.includes('url') ||
@@ -242,7 +318,9 @@ export function parseCsvOrTsv(rawText: string): CsvImportRow[] {
     | 'title'
     | 'creatorName'
     | 'schoolName'
+    | 'mgmpRegion'
     | 'category'
+    | 'mpiType'
     | 'description'
     | 'driveOrPreview'
     | 'appUrl';
@@ -251,13 +329,17 @@ export function parseCsvOrTsv(rawText: string): CsvImportRow[] {
     title: 0,
     creatorName: 1,
     schoolName: 2,
+    mgmpRegion: -1,
     category: 3,
+    mpiType: -1,
     description: 4,
     driveOrPreview: 5,
     appUrl: 6,
   };
 
   let startIndex = 0;
+  let hasHtmlColumn = false;
+
   if (looksLikeHeader) {
     startIndex = 1;
     const matched: Partial<Record<HeaderKey, number>> = {};
@@ -270,9 +352,10 @@ export function parseCsvOrTsv(rawText: string): CsvImportRow[] {
       }
     };
 
-    // Pass 1: Specific & unambiguous headers (check appUrl before generic karya/drive)
+    // Pass 1: Specific & unambiguous headers (prioritize Link publikasi MPI & Link Aplikasi before Link html / Drive)
     firstRowLower.forEach((col, idx) => {
       if (
+        col.includes('publikasi') ||
         col.includes('aplikasi') ||
         col.includes('website') ||
         col.includes('web') ||
@@ -291,6 +374,7 @@ export function parseCsvOrTsv(rawText: string): CsvImportRow[] {
       ) {
         assign('appUrl', idx);
       } else if (
+        col.includes('html') ||
         col.includes('gambar') ||
         col.includes('preview') ||
         col.includes('pratinjau') ||
@@ -305,7 +389,12 @@ export function parseCsvOrTsv(rawText: string): CsvImportRow[] {
         col.includes('poster') ||
         col.includes('drive')
       ) {
+        if (col.includes('html')) hasHtmlColumn = true;
         assign('driveOrPreview', idx);
+      } else if (col.includes('wilayah') || col.includes('mgmp')) {
+        assign('mgmpRegion', idx);
+      } else if (col.includes('jenis')) {
+        assign('mpiType', idx);
       } else if (
         col.includes('sekolah') ||
         col.includes('instansi') ||
@@ -363,7 +452,7 @@ export function parseCsvOrTsv(rawText: string): CsvImportRow[] {
       }
     });
 
-    // Pass 3: Assign unmatched fields to remaining non-metadata columns in order
+    // Pass 3: Assign unmatched core fields (except title when CSV has no title column)
     const isMetadataCol = (col: string) =>
       col === 'no' ||
       col === 'no.' ||
@@ -378,7 +467,6 @@ export function parseCsvOrTsv(rawText: string): CsvImportRow[] {
       .map(({ idx }) => idx);
 
     const orderedKeys: HeaderKey[] = [
-      'title',
       'creatorName',
       'schoolName',
       'category',
@@ -386,6 +474,10 @@ export function parseCsvOrTsv(rawText: string): CsvImportRow[] {
       'driveOrPreview',
       'appUrl',
     ];
+
+    headerMap.title = matched.title !== undefined ? matched.title : -1;
+    headerMap.mgmpRegion = matched.mgmpRegion !== undefined ? matched.mgmpRegion : -1;
+    headerMap.mpiType = matched.mpiType !== undefined ? matched.mpiType : -1;
 
     orderedKeys.forEach((key) => {
       if (matched[key] !== undefined) {
@@ -402,29 +494,59 @@ export function parseCsvOrTsv(rawText: string): CsvImportRow[] {
 
   for (let i = startIndex; i < rows.length; i++) {
     const cols = rows[i];
-    const title = (cols[headerMap.title] ?? '').slice(0, 160);
-    const creatorName = (cols[headerMap.creatorName] ?? '').slice(0, 120);
-    const schoolName = (cols[headerMap.schoolName] ?? '').slice(0, 160);
-    const category = normalizeCategory(cols[headerMap.category] ?? '');
-    const description = (cols[headerMap.description] ?? '').slice(0, 1000);
-    const rawPreview = (cols[headerMap.driveOrPreview] ?? '').slice(0, 1000);
-    const rawAppUrl = (cols[headerMap.appUrl] ?? '').slice(0, 1000);
+    const rawTitle = (cols[headerMap.title] ?? '').trim().slice(0, 160);
+    const creatorName = (cols[headerMap.creatorName] ?? '').trim().slice(0, 120);
+    const schoolName = (cols[headerMap.schoolName] ?? '').trim().slice(0, 160);
+    const rawSubject = (cols[headerMap.category] ?? '').trim();
+    const mpiType = (cols[headerMap.mpiType] ?? '').trim();
+    const mgmpRegion = (cols[headerMap.mgmpRegion] ?? '').trim();
+    const rawDescription = (cols[headerMap.description] ?? '').trim();
+    const rawPreview = (cols[headerMap.driveOrPreview] ?? '').trim().slice(0, 1000);
+    const rawAppUrl = (cols[headerMap.appUrl] ?? '').trim().slice(0, 1000);
 
-    const { previewUrl } = convertDriveUrlToPreview(rawPreview);
+    const category = normalizeCategory(rawSubject, rawDescription);
     const appUrl = sanitizeExternalUrl(rawAppUrl);
-    const autoLabels = generateKeywordLabels({
+    const { previewUrl } = convertDriveUrlToPreview(rawPreview, hasHtmlColumn);
+
+    const title = deriveTitleFromCsvRow({
+      rawTitle,
+      rawSubject,
+      mpiType,
+      description: rawDescription,
+      appUrl,
+    });
+
+    const description = (
+      rawDescription.length >= 5
+        ? rawDescription
+        : [mpiType, rawSubject, schoolName].filter(Boolean).join(' · ') || 'Media Pembelajaran Interaktif'
+    ).slice(0, 1000);
+
+    const keywordLabels = generateKeywordLabels({
       title,
       description,
       category,
       schoolName,
     });
 
+    const structuredLabels: string[] = [];
+    if (mpiType) structuredLabels.push(mpiType.slice(0, 40));
+    if (rawSubject) {
+      const cleanSubject = rawSubject.replace(/\s+/g, ' ').trim();
+      if (cleanSubject.length >= 2 && cleanSubject.length <= 28) {
+        structuredLabels.push(cleanSubject);
+      }
+    }
+    if (mgmpRegion) structuredLabels.push(`MGMP ${mgmpRegion}`.slice(0, 40));
+
+    const autoLabels = Array.from(new Set([...structuredLabels, ...keywordLabels])).slice(0, 6);
+
     const errors: string[] = [];
     if (title.length < 2) errors.push('Judul terlalu pendek');
     if (creatorName.length < 2) errors.push('Nama pembuat kosong');
     if (schoolName.length < 2) errors.push('Asal sekolah kosong');
     if (description.length < 5) errors.push('Deskripsi minimal 5 karakter');
-    if (!appUrl) errors.push('Tautan aplikasi harus berupa URL http/https yang valid');
+    if (!appUrl) errors.push('Link publikasi MPI belum berupa URL http/https yang valid');
 
     parsedRows.push({
       rowNumber: i + 1,
@@ -443,6 +565,85 @@ export function parseCsvOrTsv(rawText: string): CsvImportRow[] {
   }
 
   return parsedRows;
+}
+
+function deriveTitleFromCsvRow(params: {
+  rawTitle: string;
+  rawSubject: string;
+  mpiType: string;
+  description: string;
+  appUrl: string;
+}): string {
+  if (params.rawTitle.length >= 2) {
+    return params.rawTitle.slice(0, 160);
+  }
+
+  const desc = params.description.replace(/\r\n/g, '\n').trim();
+
+  // Check explicit "Judul MPI: ..." pattern inside long descriptions
+  const judulMatch = desc.match(/judul(?:\s+mpi)?\s*[:=]\s*["“]?([^\n"”]{3,110})/i);
+  if (judulMatch?.[1]) {
+    return judulMatch[1].trim().slice(0, 120);
+  }
+
+  // Check quoted title like berjudul "..." or dengan judul "..."
+  const quotedTitleMatch = desc.match(/berjudul\s+["“]{1,3}([^"”\n]{3,110})["”]{1,3}/i);
+  if (quotedTitleMatch?.[1]) {
+    return quotedTitleMatch[1].trim().slice(0, 120);
+  }
+
+  // Clean first line
+  const firstLine = (desc.split('\n').find((l) => l.trim().length > 0) ?? '')
+    .replace(/\uFFFD/g, '—')
+    .replace(/^["“]+|["”]+$/g, '')
+    .replace(/^deskripsi\s+media\s+pembelajaran\s+interaktif\s*\(mpi\)\s*/i, '')
+    .trim();
+
+  const genericDesc = /^(mpi\s+kab\.?\s*jember.*|game\s+edukasi|web\s+interaktif|lab\s+maya|bimtek.*|sangat\s+membantu.*)$/i;
+
+  if (firstLine && !genericDesc.test(firstLine)) {
+    const beforeVerb = firstLine
+      .split(/\s+(?:merupakan|adalah)\s+/i)[0]
+      ?.replace(/^media\s+(?:pembelajaran\s+)?(?:interaktif\s+)?(?:\(mpi\)\s*)?/i, '')
+      .replace(/^multimedia\s+pembelajaran\s+interaktif\s*\(mpi\)\s*/i, '')
+      .trim();
+
+    if (beforeVerb && beforeVerb.length >= 4 && beforeVerb.length <= 95) {
+      return beforeVerb.replace(/[.,:;]+$/, '');
+    }
+    if (firstLine.length <= 95) {
+      return firstLine.replace(/[.,:;]+$/, '');
+    }
+    const firstSentence = firstLine.split(/[.!?]\s+/)[0]?.trim() ?? '';
+    const cleanSource = (firstSentence.length >= 4 ? firstSentence : firstLine).replace(/\uFFFD/g, '—');
+    if (cleanSource.length <= 80) {
+      return cleanSource.replace(/[.,:;]+$/, '');
+    }
+    const truncated = cleanSource.slice(0, 76);
+    const lastSpace = truncated.lastIndexOf(' ');
+    return (lastSpace > 30 ? truncated.slice(0, lastSpace) : truncated).replace(/[.,:;]+$/, '') + '…';
+  }
+
+  // Fallback: combine MPI type + Subject + readable host slug if helpful
+  const baseLabel = [params.mpiType || 'MPI', params.rawSubject].filter(Boolean).join(' ').trim();
+  if (params.appUrl) {
+    try {
+      const host = new URL(params.appUrl).hostname.split('.')[0] ?? '';
+      const cleanSlug = host
+        .replace(/^(www|app|sites|share|script)$/i, '')
+        .replace(/[-_]+/g, ' ')
+        .replace(/\b[a-z0-9]{4,8}$/i, '')
+        .trim();
+      if (cleanSlug.length >= 4 && cleanSlug.length <= 36) {
+        const prettySlug = cleanSlug.replace(/\b\w/g, (c) => c.toUpperCase());
+        return `${prettySlug} (${baseLabel || 'MPI'})`.slice(0, 120);
+      }
+    } catch {
+      // Ignore URL parse error
+    }
+  }
+
+  return (baseLabel || 'Karya Media Pembelajaran Interaktif').slice(0, 120);
 }
 
 export function swapCsvPreviewLinks(rows: CsvImportRow[]): CsvImportRow[] {
