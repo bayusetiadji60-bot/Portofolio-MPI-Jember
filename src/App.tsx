@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
-import { ArrowRight, CheckCircle2, Search, X, AlertCircle, Info } from 'lucide-react';
+import { ArrowRight, CheckCircle2, ChevronLeft, ChevronRight, Search, X, AlertCircle, Info } from 'lucide-react';
 import { auth, googleProvider, testFirestoreConnection } from './lib/firebase';
 import {
   checkIsUserAdmin,
@@ -8,7 +8,7 @@ import {
   subscribeWorks,
   subscribeWorkStats,
 } from './lib/mpiRepository';
-import { HERO_SHOWCASE_IMAGE, STARTER_MPI_WORKS } from './data/starterWorks';
+import { HERO_SHOWCASE_IMAGES, STARTER_MPI_WORKS } from './data/starterWorks';
 import {
   MPI_CATEGORIES,
   MpiWork,
@@ -63,6 +63,29 @@ function AppContent() {
   // Lightbox Zoom Modal & Toast
   const [zoomWork, setZoomWork] = useState<MpiWorkWithStats | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
+
+  // Hero Image Slider State
+  const [heroSlideIndex, setHeroSlideIndex] = useState(0);
+  const [isHeroPaused, setIsHeroPaused] = useState(false);
+  const heroTouchStartX = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (viewMode !== 'gallery' || isHeroPaused || HERO_SHOWCASE_IMAGES.length <= 1) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setHeroSlideIndex((prev) => (prev + 1) % HERO_SHOWCASE_IMAGES.length);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [viewMode, isHeroPaused]);
+
+  const handlePrevHeroSlide = () => {
+    setHeroSlideIndex((prev) => (prev - 1 + HERO_SHOWCASE_IMAGES.length) % HERO_SHOWCASE_IMAGES.length);
+  };
+
+  const handleNextHeroSlide = () => {
+    setHeroSlideIndex((prev) => (prev + 1) % HERO_SHOWCASE_IMAGES.length);
+  };
 
   const showToast = (type: ToastState['type'], message: string) => {
     const id = Date.now();
@@ -456,12 +479,74 @@ function AppContent() {
                   </div>
 
                   <div className="lg:col-span-6">
-                    <div className="h-full min-h-[260px] lg:min-h-[380px] rounded-2xl overflow-hidden border border-slate-200 bg-slate-100">
-                      <img
-                        src={HERO_SHOWCASE_IMAGE}
-                        alt="Peserta pelatihan Media Pembelajaran Interaktif Guru SMP Kabupaten Jember"
-                        className="w-full h-full object-cover"
-                      />
+                    <div
+                      className="relative group h-full min-h-[260px] lg:min-h-[380px] rounded-2xl overflow-hidden border border-slate-200 bg-slate-100 select-none"
+                      onMouseEnter={() => setIsHeroPaused(true)}
+                      onMouseLeave={() => setIsHeroPaused(false)}
+                      onTouchStart={(e) => {
+                        heroTouchStartX.current = e.touches[0]?.clientX ?? null;
+                      }}
+                      onTouchEnd={(e) => {
+                        const startX = heroTouchStartX.current;
+                        const endX = e.changedTouches[0]?.clientX ?? null;
+                        heroTouchStartX.current = null;
+                        if (startX === null || endX === null) return;
+                        const delta = endX - startX;
+                        if (Math.abs(delta) > 40) {
+                          if (delta < 0) handleNextHeroSlide();
+                          else handlePrevHeroSlide();
+                        }
+                      }}
+                    >
+                      <div
+                        className={`flex h-full transition-transform duration-500 ease-out ${
+                          heroSlideIndex === 0 ? 'translate-x-0' : '-translate-x-full'
+                        }`}
+                      >
+                        {HERO_SHOWCASE_IMAGES.map((slide) => (
+                          <div key={slide.src} className="w-full h-full shrink-0">
+                            <img
+                              src={slide.src}
+                              alt={slide.alt}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        ))}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handlePrevHeroSlide}
+                        aria-label="Foto sebelumnya"
+                        className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 hover:bg-white text-slate-900 border border-slate-200 shadow-sm flex items-center justify-center transition-opacity md:opacity-0 md:group-hover:opacity-100 focus:opacity-100"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleNextHeroSlide}
+                        aria-label="Foto berikutnya"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 hover:bg-white text-slate-900 border border-slate-200 shadow-sm flex items-center justify-center transition-opacity md:opacity-0 md:group-hover:opacity-100 focus:opacity-100"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+
+                      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-2 bg-slate-900/45 backdrop-blur-xs px-2.5 py-1.5 rounded-full">
+                        {HERO_SHOWCASE_IMAGES.map((slide, idx) => (
+                          <button
+                            key={slide.src}
+                            type="button"
+                            onClick={() => setHeroSlideIndex(idx)}
+                            aria-label={`Tampilkan foto ${idx + 1}`}
+                            className={`h-2 rounded-full transition-all ${
+                              heroSlideIndex === idx
+                                ? 'w-6 bg-white'
+                                : 'w-2 bg-white/55 hover:bg-white/85'
+                            }`}
+                          />
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
