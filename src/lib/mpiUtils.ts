@@ -222,7 +222,7 @@ export function parseCsvOrTsv(rawText: string): CsvImportRow[] {
   const rows = splitDelimitedRows(trimmed, delimiter);
   if (rows.length === 0) return [];
 
-  const firstRowLower = rows[0].map((col) => col.toLowerCase());
+  const firstRowLower = rows[0].map((col) => col.toLowerCase().trim());
   const looksLikeHeader = firstRowLower.some(
     (col) =>
       col.includes('judul') ||
@@ -230,11 +230,24 @@ export function parseCsvOrTsv(rawText: string): CsvImportRow[] {
       col.includes('pembuat') ||
       col.includes('nama') ||
       col.includes('sekolah') ||
+      col.includes('kategori') ||
+      col.includes('deskripsi') ||
+      col.includes('aplikasi') ||
       col.includes('link') ||
-      col.includes('url')
+      col.includes('url') ||
+      col.includes('tautan')
   );
 
-  const headerMap = {
+  type HeaderKey =
+    | 'title'
+    | 'creatorName'
+    | 'schoolName'
+    | 'category'
+    | 'description'
+    | 'driveOrPreview'
+    | 'appUrl';
+
+  const headerMap: Record<HeaderKey, number> = {
     title: 0,
     creatorName: 1,
     schoolName: 2,
@@ -247,16 +260,140 @@ export function parseCsvOrTsv(rawText: string): CsvImportRow[] {
   let startIndex = 0;
   if (looksLikeHeader) {
     startIndex = 1;
+    const matched: Partial<Record<HeaderKey, number>> = {};
+    const usedCols = new Set<number>();
+
+    const assign = (key: HeaderKey, idx: number) => {
+      if (matched[key] === undefined) {
+        matched[key] = idx;
+        usedCols.add(idx);
+      }
+    };
+
+    // Pass 1: Specific & unambiguous headers (check appUrl before generic karya/drive)
     firstRowLower.forEach((col, idx) => {
-      if (col.includes('judul') || col.includes('title') || col.includes('karya')) headerMap.title = idx;
-      else if (col.includes('pembuat') || col.includes('penulis') || col.includes('creator') || col.includes('nama')) headerMap.creatorName = idx;
-      else if (col.includes('sekolah') || col.includes('instansi') || col.includes('school')) headerMap.schoolName = idx;
-      else if (col.includes('kategori') || col.includes('mapel') || col.includes('category')) headerMap.category = idx;
-      else if (col.includes('deskripsi') || col.includes('keterangan') || col.includes('desc')) headerMap.description = idx;
-      else if (col.includes('gambar') || col.includes('preview') || col.includes('foto') || col.includes('thumbnail') || col.includes('drive')) {
-        headerMap.driveOrPreview = idx;
-      } else if (col.includes('aplikasi') || col.includes('tautan') || col.includes('app') || col.includes('url') || col.includes('link')) {
-        headerMap.appUrl = idx;
+      if (
+        col.includes('aplikasi') ||
+        col.includes('website') ||
+        col.includes('web') ||
+        col.includes('tautan mpi') ||
+        col.includes('link mpi') ||
+        col.includes('url mpi') ||
+        col.includes('link karya') ||
+        col.includes('tautan karya') ||
+        col.includes('url karya') ||
+        col.includes('link media') ||
+        col.includes('tautan media') ||
+        col.includes('app url') ||
+        col.includes('app_url') ||
+        col.includes('link app') ||
+        col.includes('akses')
+      ) {
+        assign('appUrl', idx);
+      } else if (
+        col.includes('gambar') ||
+        col.includes('preview') ||
+        col.includes('pratinjau') ||
+        col.includes('foto') ||
+        col.includes('image') ||
+        col.includes('img') ||
+        col.includes('thumbnail') ||
+        col.includes('thumb') ||
+        col.includes('screenshot') ||
+        col.includes('cover') ||
+        col.includes('sampul') ||
+        col.includes('poster') ||
+        col.includes('drive')
+      ) {
+        assign('driveOrPreview', idx);
+      } else if (
+        col.includes('sekolah') ||
+        col.includes('instansi') ||
+        col.includes('school') ||
+        col.includes('asal') ||
+        col.includes('unit kerja') ||
+        col.includes('lembaga')
+      ) {
+        assign('schoolName', idx);
+      } else if (
+        col.includes('pembuat') ||
+        col.includes('penulis') ||
+        col.includes('creator') ||
+        col.includes('guru') ||
+        col.includes('author') ||
+        col.includes('pengembang') ||
+        col.includes('nama')
+      ) {
+        assign('creatorName', idx);
+      } else if (
+        col.includes('judul') ||
+        col.includes('title') ||
+        col.includes('karya') ||
+        col.includes('topik') ||
+        col.includes('materi')
+      ) {
+        assign('title', idx);
+      } else if (
+        col.includes('kategori') ||
+        col.includes('mapel') ||
+        col.includes('mata pelajaran') ||
+        col.includes('rumpun') ||
+        col.includes('category')
+      ) {
+        assign('category', idx);
+      } else if (
+        col.includes('deskripsi') ||
+        col.includes('keterangan') ||
+        col.includes('ringkasan') ||
+        col.includes('desc')
+      ) {
+        assign('description', idx);
+      }
+    });
+
+    // Pass 2: Generic link/url/tautan headers that were not yet classified
+    firstRowLower.forEach((col, idx) => {
+      if (usedCols.has(idx)) return;
+      if (col.includes('link') || col.includes('url') || col.includes('tautan')) {
+        if (matched.appUrl === undefined) {
+          assign('appUrl', idx);
+        } else if (matched.driveOrPreview === undefined) {
+          assign('driveOrPreview', idx);
+        }
+      }
+    });
+
+    // Pass 3: Assign unmatched fields to remaining non-metadata columns in order
+    const isMetadataCol = (col: string) =>
+      col === 'no' ||
+      col === 'no.' ||
+      col === 'nomor' ||
+      col.includes('timestamp') ||
+      col.includes('waktu') ||
+      col.includes('email');
+
+    const remainingCols = firstRowLower
+      .map((col, idx) => ({ col, idx }))
+      .filter(({ col, idx }) => !usedCols.has(idx) && !isMetadataCol(col))
+      .map(({ idx }) => idx);
+
+    const orderedKeys: HeaderKey[] = [
+      'title',
+      'creatorName',
+      'schoolName',
+      'category',
+      'description',
+      'driveOrPreview',
+      'appUrl',
+    ];
+
+    orderedKeys.forEach((key) => {
+      if (matched[key] !== undefined) {
+        headerMap[key] = matched[key]!;
+      } else if (remainingCols.length > 0) {
+        headerMap[key] = remainingCols.shift()!;
+      } else {
+        headerMap[key] = -1;
       }
     });
   }
@@ -306,6 +443,31 @@ export function parseCsvOrTsv(rawText: string): CsvImportRow[] {
   }
 
   return parsedRows;
+}
+
+export function swapCsvPreviewLinks(rows: CsvImportRow[]): CsvImportRow[] {
+  return rows.map((row) => {
+    const nextRawPreview = row.appUrl || '';
+    const nextRawAppUrl = row.originalDriveUrl || row.previewImageUrl || '';
+    const { previewUrl } = convertDriveUrlToPreview(nextRawPreview);
+    const appUrl = sanitizeExternalUrl(nextRawAppUrl);
+
+    const errors: string[] = [];
+    if (row.title.length < 2) errors.push('Judul terlalu pendek');
+    if (row.creatorName.length < 2) errors.push('Nama pembuat kosong');
+    if (row.schoolName.length < 2) errors.push('Asal sekolah kosong');
+    if (row.description.length < 5) errors.push('Deskripsi minimal 5 karakter');
+    if (!appUrl) errors.push('Tautan aplikasi harus berupa URL http/https yang valid');
+
+    return {
+      ...row,
+      previewImageUrl: previewUrl,
+      originalDriveUrl: nextRawPreview,
+      appUrl,
+      isValid: errors.length === 0,
+      errors,
+    };
+  });
 }
 
 export function exportWorksToCsv(works: MpiWorkWithStats[]): string {

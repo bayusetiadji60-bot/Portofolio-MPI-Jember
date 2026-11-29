@@ -32,6 +32,7 @@ import {
   generateKeywordLabels,
   parseCsvOrTsv,
   sanitizeExternalUrl,
+  swapCsvPreviewLinks,
 } from '../lib/mpiUtils';
 import {
   bulkDeleteWorks,
@@ -1188,16 +1189,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     Unggah file CSV atau salin langsung baris dari Google Sheets hasil pengumpulan link Drive.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCsvRawText(SAMPLE_CSV_TEMPLATE);
-                    setCsvPreviewRows(parseCsvOrTsv(SAMPLE_CSV_TEMPLATE));
-                  }}
-                  className="text-xs font-medium text-blue-700 hover:underline whitespace-nowrap shrink-0"
-                >
-                  Isi Contoh
-                </button>
+                <div className="flex items-center gap-3 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const blob = new Blob([SAMPLE_CSV_TEMPLATE], { type: 'text/csv;charset=utf-8;' });
+                      const url = URL.createObjectURL(blob);
+                      const link = document.createElement('a');
+                      link.href = url;
+                      link.download = 'template-impor-mpi.csv';
+                      link.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                    className="text-xs font-medium text-slate-600 hover:text-slate-900 hover:underline whitespace-nowrap"
+                  >
+                    Unduh Template
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCsvRawText(SAMPLE_CSV_TEMPLATE);
+                      setCsvPreviewRows(parseCsvOrTsv(SAMPLE_CSV_TEMPLATE));
+                    }}
+                    className="text-xs font-medium text-blue-700 hover:underline whitespace-nowrap"
+                  >
+                    Isi Contoh
+                  </button>
+                </div>
               </div>
 
               <label className="block border border-dashed border-slate-300 hover:border-blue-600 rounded-xl p-4 text-center cursor-pointer bg-slate-50 transition-colors">
@@ -1205,7 +1223,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   Pilih File .CSV dari Komputer
                 </span>
                 <span className="text-[11px] text-slate-500">
-                  Kolom: Judul, Pembuat, Sekolah, Kategori, Deskripsi, Link Drive Gambar, Link Aplikasi
+                  Kolom: Judul Karya, Pembuat, Asal Sekolah, Kategori, Deskripsi, Link Gambar Google Drive, Link Aplikasi MPI
                 </span>
                 <input
                   type="file"
@@ -1248,34 +1266,59 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               {csvPreviewRows.length > 0 && (
                 <div className="border-t border-slate-200 pt-3 space-y-2 max-h-60 overflow-y-auto">
-                  {csvPreviewRows.map((row) => (
-                    <div
-                      key={row.rowNumber}
-                      className={`p-2.5 rounded-lg border text-xs ${
-                        row.isValid
-                          ? 'bg-emerald-50/50 border-emerald-200 text-slate-800'
-                          : 'bg-red-50/60 border-red-200 text-red-800'
-                      }`}
+                  <div className="flex items-center justify-between gap-2 pb-1">
+                    <span className="text-[11px] font-medium text-slate-500">
+                      Periksa tautan aplikasi di bawah sebelum mengimpor:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setCsvPreviewRows((prev) => swapCsvPreviewLinks(prev))}
+                      className="text-[11px] font-semibold text-blue-700 hover:underline whitespace-nowrap shrink-0"
                     >
-                      <div className="flex items-center justify-between gap-2 font-semibold">
-                        <span className="truncate">
-                          Baris {row.rowNumber}: {row.title || '(Tanpa Judul)'}
-                        </span>
-                        <span className="shrink-0">
-                          {row.isValid ? 'Siap Impor' : 'Perlu Perbaikan'}
-                        </span>
+                      Tukar Link Gambar ↔ Aplikasi
+                    </button>
+                  </div>
+                  {csvPreviewRows.map((row) => {
+                    const appIsDrive = /drive\.google\.com/i.test(row.appUrl);
+                    return (
+                      <div
+                        key={row.rowNumber}
+                        className={`p-2.5 rounded-lg border text-xs ${
+                          row.isValid
+                            ? 'bg-emerald-50/50 border-emerald-200 text-slate-800'
+                            : 'bg-red-50/60 border-red-200 text-red-800'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 font-semibold">
+                          <span className="truncate">
+                            Baris {row.rowNumber}: {row.title || '(Tanpa Judul)'}
+                          </span>
+                          <span className="shrink-0">
+                            {row.isValid ? 'Siap Impor' : 'Perlu Perbaikan'}
+                          </span>
+                        </div>
+                        {row.isValid ? (
+                          <div className="text-[11px] text-slate-600 mt-1 space-y-0.5">
+                            <p className="truncate">
+                              {row.creatorName} · {row.category} · Label: {row.autoLabels.join(', ')}
+                            </p>
+                            <p className="truncate font-mono text-[10px] text-blue-700">
+                              Link Aplikasi: {row.appUrl}
+                            </p>
+                            {appIsDrive && (
+                              <p className="text-[10px] font-medium text-amber-700">
+                                Perhatian: Tautan aplikasi mengarah ke Google Drive. Pastikan kolom Link Aplikasi &amp; Link Gambar tidak tertukar.
+                              </p>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-red-700 mt-0.5">
+                            {row.errors.join('; ')}
+                          </p>
+                        )}
                       </div>
-                      {row.isValid ? (
-                        <p className="text-[11px] text-slate-600 mt-0.5 truncate">
-                          {row.creatorName} · {row.category} · Label: {row.autoLabels.join(', ')}
-                        </p>
-                      ) : (
-                        <p className="text-[11px] text-red-700 mt-0.5">
-                          {row.errors.join('; ')}
-                        </p>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
