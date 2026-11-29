@@ -459,7 +459,7 @@ function AppContent() {
                     <div className="h-full min-h-[260px] lg:min-h-[380px] rounded-2xl overflow-hidden border border-slate-200 bg-slate-100">
                       <img
                         src={HERO_SHOWCASE_IMAGE}
-                        alt="Studio pengembangan Media Pembelajaran Interaktif oleh pendidik"
+                        alt="Peserta pelatihan Media Pembelajaran Interaktif Guru SMP Kabupaten Jember"
                         className="w-full h-full object-cover"
                       />
                     </div>

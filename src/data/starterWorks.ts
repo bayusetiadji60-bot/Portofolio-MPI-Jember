@@ -1,6 +1,6 @@
 import { MpiWorkWithStats } from '../types/mpi';
 
-export const HERO_SHOWCASE_IMAGE = '/src/assets/images/hero_mpi_showcase_1795887462406.jpg';
+export const HERO_SHOWCASE_IMAGE = '/assets/aistudio/WhatsApp_Image_2026-11-29_at_08.08.21_f5f6e2cc.jpeg';
 
 export const STARTER_MPI_WORKS: Omit<MpiWorkWithStats, 'createdAt' | 'updatedAt' | 'lastClickedAt'>[] = [
   {
