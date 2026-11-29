@@ -26,7 +26,7 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isSignedIn() && request.auth.token.email == 'bayusetiadji60@guru.smp.belajar.id';
+      return isSignedIn() && request.auth.token.email.lower() == 'bayusetiadji60@guru.smp.belajar.id';
     }
 
     function isValidCategory(category) {
@@ -184,7 +184,7 @@ service cloud.firestore {
       allow create: if isValidId(workId) &&
         isValidWorkStats(incoming(), workId) &&
         incoming().lastClickedAt == request.time &&
-        exists(/databases/$(database)/documents/works/$(workId)) && (
+        existsAfter(/databases/$(database)/documents/works/$(workId)) && (
           (isAdmin() && incoming().clicks == 0) ||
           (incoming().clicks == 1)
         );

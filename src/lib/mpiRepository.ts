@@ -41,9 +41,12 @@ function toDate(val: unknown): Date | null {
   return null;
 }
 
+let workIdCounter = 0;
+
 export function generateWorkId(): string {
+  workIdCounter = (workIdCounter + 1) % 100000;
   const randomPart = Math.random().toString(36).slice(2, 8);
-  return `mpi_${Date.now().toString(36)}_${randomPart}`;
+  return `mpi_${Date.now().toString(36)}_${workIdCounter.toString(36)}_${randomPart}`;
 }
 
 export function sanitizeWorkPayload(input: WorkPayloadInput) {
