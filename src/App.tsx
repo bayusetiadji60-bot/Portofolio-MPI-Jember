@@ -1,6 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
-import { ArrowRight, CheckCircle2, ChevronLeft, ChevronRight, Search, X, AlertCircle, Info } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowRight,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Info,
+  Layers,
+  Menu,
+  Search,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { auth, googleProvider, testFirestoreConnection } from './lib/firebase';
 import {
   checkIsUserAdmin,
@@ -12,6 +25,7 @@ import { ATTACHED_MPI_CSV_PATH, HERO_SHOWCASE_IMAGES, STARTER_MPI_WORKS } from '
 import { parseCsvOrTsv } from './lib/mpiUtils';
 import {
   MPI_CATEGORIES,
+  MpiCategory,
   MpiWork,
   MpiWorkWithStats,
   WorkComment,
@@ -32,8 +46,23 @@ interface ToastState {
   message: string;
 }
 
+const INITIAL_PAGE_SIZE = 18;
+
+const MARQUEE_TOPICS: Array<{ label: string; category?: MpiCategory }> = [
+  { label: 'IPA & Sains', category: 'IPA & Sains' },
+  { label: 'Matematika', category: 'Matematika' },
+  { label: 'Bahasa & Literasi', category: 'Bahasa & Literasi' },
+  { label: 'IPS & Sejarah', category: 'IPS & Sejarah' },
+  { label: 'Seni & Vokasi', category: 'Seni & Vokasi' },
+  { label: 'Tematik & Umum', category: 'Tematik & Umum' },
+  { label: 'Simulasi STEM Interaktif' },
+  { label: 'Media Pembelajaran Terintegrasi AI' },
+  { label: 'Karya Guru SMP Kabupaten Jember' },
+];
+
 function AppContent() {
   const [viewMode, setViewMode] = useState<ViewMode>('gallery');
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   // Firebase Auth & Admin State
   const [user, setUser] = useState<User | null>(null);
@@ -60,11 +89,12 @@ function AppContent() {
   const [isLoadingWorks, setIsLoadingWorks] = useState(true);
   const [isLoadingPresetCsv, setIsLoadingPresetCsv] = useState(true);
 
-  // Gallery Filter & Search State
+  // Gallery Filter, Search & Progressive Display State
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('Semua');
   const [selectedLabel, setSelectedLabel] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<GallerySort>('newest');
+  const [visibleCount, setVisibleCount] = useState<number>(INITIAL_PAGE_SIZE);
 
   // Lightbox Zoom Modal & Toast
   const [zoomWork, setZoomWork] = useState<MpiWorkWithStats | null>(null);
@@ -100,6 +130,11 @@ function AppContent() {
       setToast((prev) => (prev?.id === id ? null : prev));
     }, 4200);
   };
+
+  // Reset pagination count when filters change
+  useEffect(() => {
+    setVisibleCount(INITIAL_PAGE_SIZE);
+  }, [searchQuery, selectedCategory, selectedLabel, sortBy]);
 
   // Boot Firestore connection check & subscribe public gallery + stats
   useEffect(() => {
@@ -248,6 +283,18 @@ function AppContent() {
     return mergedWorks.find((w) => w.id === zoomWork.id) ?? zoomWork;
   }, [zoomWork, mergedWorks]);
 
+  // Category Counts for interactive filter bar
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = { Semua: mergedWorks.length };
+    for (const cat of MPI_CATEGORIES) {
+      counts[cat] = 0;
+    }
+    for (const work of mergedWorks) {
+      counts[work.category] = (counts[work.category] ?? 0) + 1;
+    }
+    return counts;
+  }, [mergedWorks]);
+
   // Filter & Sort Gallery
   const filteredWorks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -277,6 +324,14 @@ function AppContent() {
       return timeB - timeA;
     });
   }, [mergedWorks, searchQuery, selectedCategory, selectedLabel, sortBy]);
+
+  const displayedWorks = useMemo(
+    () => filteredWorks.slice(0, visibleCount),
+    [filteredWorks, visibleCount]
+  );
+
+  const hasMoreWorks = filteredWorks.length > displayedWorks.length;
+  const remainingWorksCount = Math.max(0, filteredWorks.length - displayedWorks.length);
 
   // Summary metrics for Hero strip
   const galleryMetrics = useMemo(() => {
@@ -396,7 +451,11 @@ function AppContent() {
     setSortBy('newest');
   };
 
+  const hasActiveFilters =
+    searchQuery.trim().length > 0 || selectedCategory !== 'Semua' || selectedLabel !== null;
+
   const navigateToSection = (sectionId: string) => {
+    setIsMobileMenuOpen(false);
     if (viewMode !== 'gallery') {
       setViewMode('gallery');
       setTimeout(() => {
@@ -407,10 +466,18 @@ function AppContent() {
     }
   };
 
+  const switchViewMode = (nextMode: ViewMode) => {
+    setIsMobileMenuOpen(false);
+    setViewMode(nextMode);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const activeSlide = HERO_SHOWCASE_IMAGES[heroSlideIndex] ?? HERO_SHOWCASE_IMAGES[0];
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#0F172A]">
       {/* Top Bar Contract: 3 Zones Separated by gap-8 */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-xs border-b border-slate-200">
+      <header className="sticky top-0 z-40 bg-white/92 backdrop-blur-md border-b border-slate-200/90">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
           {/* Zone 1: Single-line Wordmark */}
           <a
@@ -419,42 +486,46 @@ function AppContent() {
               e.preventDefault();
               navigateToSection('beranda');
             }}
-            className="text-lg font-bold tracking-tight text-slate-900 font-display whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2.5 text-lg font-bold tracking-tight text-slate-900 font-display whitespace-nowrap shrink-0 group"
           >
-            Galeri MPI
+            <span className="w-7 h-7 rounded-lg bg-blue-700 text-white flex items-center justify-center transition-transform duration-150 group-hover:scale-105">
+              <Layers className="w-4 h-4" />
+            </span>
+            <span>Galeri MPI</span>
           </a>
 
-          {/* Zone 2: 4 Concise Nav Links */}
+          {/* Zone 2: Concise Nav Links with crisp hover underline */}
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600">
             <button
               type="button"
               onClick={() => navigateToSection('beranda')}
-              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
+              className={`relative py-1 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 after:content-[''] after:absolute after:left-0 after:bottom-0 after:h-[2px] after:bg-blue-700 after:transition-all after:duration-200 ${
+                viewMode === 'gallery' ? 'text-slate-900 after:w-full' : 'after:w-0 hover:after:w-full'
+              }`}
             >
               Beranda
             </button>
             <button
               type="button"
               onClick={() => navigateToSection('katalog')}
-              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
+              className="relative py-1 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 after:content-[''] after:absolute after:left-0 after:bottom-0 after:h-[2px] after:w-0 hover:after:w-full after:bg-blue-700 after:transition-all after:duration-200"
             >
               Katalog Karya
             </button>
             <button
               type="button"
               onClick={() => navigateToSection('kategori-bar')}
-              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
+              className="relative py-1 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 after:content-[''] after:absolute after:left-0 after:bottom-0 after:h-[2px] after:w-0 hover:after:w-full after:bg-blue-700 after:transition-all after:duration-200"
             >
               Kategori
             </button>
             <button
               type="button"
-              onClick={() => {
-                setViewMode('submit');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 ${
-                viewMode === 'submit' ? 'text-blue-700 font-semibold' : ''
+              onClick={() => switchViewMode('submit')}
+              className={`relative py-1 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 after:content-[''] after:absolute after:left-0 after:bottom-0 after:h-[2px] after:bg-blue-700 after:transition-all after:duration-200 ${
+                viewMode === 'submit'
+                  ? 'text-blue-700 font-semibold after:w-full'
+                  : 'after:w-0 hover:after:w-full'
               }`}
             >
               Unggah Karya
@@ -465,37 +536,82 @@ function AppContent() {
                 onClick={() => {
                   document.getElementById('tentang')?.scrollIntoView({ behavior: 'smooth' });
                 }}
-                className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
+                className="relative py-1 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 after:content-[''] after:absolute after:left-0 after:bottom-0 after:h-[2px] after:w-0 hover:after:w-full after:bg-blue-700 after:transition-all after:duration-200"
               >
                 Panduan Admin
               </button>
             )}
           </nav>
 
-          {/* Zone 3: Single Primary Action */}
-          <div className="flex items-center shrink-0">
+          {/* Zone 3: Single Primary Action + Mobile Menu Toggle */}
+          <div className="flex items-center gap-2 shrink-0">
             {viewMode === 'gallery' ? (
               <button
                 type="button"
-                onClick={() => {
-                  setViewMode('admin');
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                onClick={() => switchViewMode('admin')}
+                className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Dashboard Admin
               </button>
             ) : (
               <button
                 type="button"
-                onClick={() => setViewMode('gallery')}
-                className="px-4 py-2 text-xs font-semibold text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                onClick={() => switchViewMode('gallery')}
+                className="px-4 py-2 text-xs font-semibold text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Lihat Galeri
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setIsMobileMenuOpen((prev) => !prev)}
+              aria-label={isMobileMenuOpen ? 'Tutup menu navigasi' : 'Buka menu navigasi'}
+              aria-expanded={isMobileMenuOpen}
+              className="md:hidden p-2 text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
+            >
+              {isMobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
           </div>
         </div>
+
+        {/* Clean Mobile Navigation Drawer */}
+        {isMobileMenuOpen && (
+          <div className="md:hidden border-t border-slate-200 bg-white px-4 py-3 space-y-1 animate-mpi-enter">
+            <button
+              type="button"
+              onClick={() => navigateToSection('beranda')}
+              className="w-full text-left px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 rounded-lg"
+            >
+              Beranda
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateToSection('katalog')}
+              className="w-full text-left px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 rounded-lg"
+            >
+              Katalog Karya
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateToSection('kategori-bar')}
+              className="w-full text-left px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 rounded-lg"
+            >
+              Kategori
+            </button>
+            <button
+              type="button"
+              onClick={() => switchViewMode('submit')}
+              className={`w-full text-left px-3 py-2 text-sm font-medium rounded-lg ${
+                viewMode === 'submit'
+                  ? 'text-blue-700 bg-blue-50 font-semibold'
+                  : 'text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              Unggah Karya
+            </button>
+          </div>
+        )}
       </header>
 
       {/* Main Content */}
@@ -508,7 +624,7 @@ function AppContent() {
             onSignIn={handleSignIn}
             onSignOut={handleSignOut}
             onNotify={showToast}
-            onExit={() => setViewMode('gallery')}
+            onExit={() => switchViewMode('gallery')}
           />
         ) : viewMode === 'admin' ? (
           <>
@@ -526,7 +642,7 @@ function AppContent() {
               onDeleteStarterWorks={handleDeleteStarterWorks}
               onCloudWorksDeleted={handleCloudWorksDeleted}
               onNotify={showToast}
-              onExitAdmin={() => setViewMode('gallery')}
+              onExitAdmin={() => switchViewMode('gallery')}
             />
 
             {/* ADMIN GUIDE / ABOUT SECTION (Admin Only) */}
@@ -573,44 +689,47 @@ function AppContent() {
         ) : (
           <>
             {/* HERO SPLIT SECTION */}
-            <section id="beranda" className="bg-white border-b border-slate-200">
+            <section id="beranda" className="bg-white bg-editorial-grid border-b border-slate-200">
               <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-12 md:py-16 lg:py-20">
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
                   <div className="lg:col-span-6 flex flex-col justify-center">
-                    <p className="text-xs font-semibold text-blue-700 tracking-wide mb-3">
-                      Etalase Karya Pelatihan Pembuatan MPI
-                    </p>
-                    <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-slate-900 tracking-tight text-balance leading-[1.12] mb-5">
+                    <div className="flex items-center gap-2.5 text-xs font-semibold uppercase tracking-[0.12em] text-blue-700 mb-4">
+                      <span className="w-5 h-[2px] bg-blue-700" aria-hidden="true" />
+                      <span>Etalase Karya Pelatihan MPI</span>
+                    </div>
+
+                    <h1 className="text-[clamp(1.95rem,3.6vw,3.15rem)] font-bold text-slate-900 tracking-[-0.025em] text-balance leading-[1.1] mb-5">
                       Portofolio Media Pembelajaran Interaktif Guru SMP Kabupaten Jember
                     </h1>
+
                     <p className="text-base text-slate-600 leading-relaxed max-w-xl mb-8">
                       Temukan ragam aplikasi pembelajaran digital hasil pelatihan guru lintas jenjang dan mata pelajaran. Perbesar pratinjau antarmuka, telusuri berdasarkan topik, dan akses aplikasinya secara langsung.
                     </p>
-                    <div className="flex flex-wrap items-center gap-4">
+
+                    <div className="flex flex-wrap items-center gap-3.5">
                       <button
                         type="button"
                         onClick={() => navigateToSection('katalog')}
-                        className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                        className="group inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-all shadow-[0_2px_10px_-2px_rgba(29,78,216,0.35)] hover:shadow-[0_6px_16px_-4px_rgba(29,78,216,0.45)] whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         <span>Jelajahi Katalog</span>
-                        <ArrowRight className="w-4 h-4" />
+                        <ArrowRight className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-0.5" />
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          setViewMode('submit');
-                          window.scrollTo({ top: 0, behavior: 'smooth' });
-                        }}
-                        className="px-5 py-3 text-sm font-semibold text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                        onClick={() => switchViewMode('submit')}
+                        className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-slate-700 hover:text-slate-900 bg-white border border-slate-200 hover:border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                       >
-                        Unggah Karya Saya
+                        <Sparkles className="w-4 h-4 text-blue-700" />
+                        <span>Unggah Karya Saya</span>
                       </button>
                     </div>
                   </div>
 
+                  {/* Interactive Hero Photo Showcase */}
                   <div className="lg:col-span-6">
                     <div
-                      className="relative group h-full min-h-[260px] lg:min-h-[380px] rounded-2xl overflow-hidden border border-slate-200 bg-slate-100 select-none"
+                      className="relative group h-full min-h-[270px] sm:min-h-[340px] lg:min-h-[390px] rounded-2xl overflow-hidden border border-slate-200 bg-slate-900 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.18)] select-none"
                       onMouseEnter={() => setIsHeroPaused(true)}
                       onMouseLeave={() => setIsHeroPaused(false)}
                       onTouchStart={(e) => {
@@ -629,9 +748,10 @@ function AppContent() {
                       }}
                     >
                       <div
-                        className={`flex h-full transition-transform duration-500 ease-out ${
-                          heroSlideIndex === 0 ? 'translate-x-0' : '-translate-x-full'
-                        }`}
+                        className="flex h-full transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                        style={{
+                          transform: `translate3d(-${heroSlideIndex * 100}%, 0, 0)`,
+                        }}
                       >
                         {HERO_SHOWCASE_IMAGES.map((slide) => (
                           <div key={slide.src} className="w-full h-full shrink-0">
@@ -644,11 +764,22 @@ function AppContent() {
                         ))}
                       </div>
 
+                      {/* Editorial Scrim & Slide Caption */}
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-slate-950/80 via-slate-950/30 to-transparent" />
+                      <div className="pointer-events-none absolute bottom-10 left-4 right-4 flex items-end justify-between gap-4 text-white">
+                        <p className="text-xs font-medium text-white/95 line-clamp-1">
+                          {activeSlide?.alt}
+                        </p>
+                        <span className="font-mono text-[11px] tabular-nums text-white/80 shrink-0">
+                          0{heroSlideIndex + 1} / 0{HERO_SHOWCASE_IMAGES.length}
+                        </span>
+                      </div>
+
                       <button
                         type="button"
                         onClick={handlePrevHeroSlide}
                         aria-label="Foto sebelumnya"
-                        className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 hover:bg-white text-slate-900 border border-slate-200 shadow-sm flex items-center justify-center transition-opacity md:opacity-0 md:group-hover:opacity-100 focus:opacity-100"
+                        className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/92 hover:bg-white text-slate-900 border border-slate-200 shadow-sm flex items-center justify-center transition-opacity md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 cursor-pointer"
                       >
                         <ChevronLeft className="w-4 h-4" />
                       </button>
@@ -657,22 +788,22 @@ function AppContent() {
                         type="button"
                         onClick={handleNextHeroSlide}
                         aria-label="Foto berikutnya"
-                        className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 hover:bg-white text-slate-900 border border-slate-200 shadow-sm flex items-center justify-center transition-opacity md:opacity-0 md:group-hover:opacity-100 focus:opacity-100"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/92 hover:bg-white text-slate-900 border border-slate-200 shadow-sm flex items-center justify-center transition-opacity md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 cursor-pointer"
                       >
                         <ChevronRight className="w-4 h-4" />
                       </button>
 
-                      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-2 bg-slate-900/45 backdrop-blur-xs px-2.5 py-1.5 rounded-full">
+                      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-2 bg-slate-950/55 backdrop-blur-xs px-2.5 py-1.5 rounded-full">
                         {HERO_SHOWCASE_IMAGES.map((slide, idx) => (
                           <button
                             key={slide.src}
                             type="button"
                             onClick={() => setHeroSlideIndex(idx)}
                             aria-label={`Tampilkan foto ${idx + 1}`}
-                            className={`h-2 rounded-full transition-all ${
+                            className={`h-1.5 rounded-full transition-all cursor-pointer ${
                               heroSlideIndex === idx
                                 ? 'w-6 bg-white'
-                                : 'w-2 bg-white/55 hover:bg-white/85'
+                                : 'w-1.5 bg-white/55 hover:bg-white/85'
                             }`}
                           />
                         ))}
@@ -681,9 +812,9 @@ function AppContent() {
                   </div>
                 </div>
 
-                {/* 4-Column KPI Strip Below Hero Split */}
-                <div className="mt-12 pt-8 border-t border-slate-200 grid grid-cols-2 lg:grid-cols-4 gap-6">
-                  <div>
+                {/* 4-Column KPI Strip Below Hero Split with Hairline Dividers */}
+                <div className="mt-12 pt-8 border-t border-slate-200 grid grid-cols-2 lg:grid-cols-4 gap-y-6 lg:divide-x lg:divide-slate-200">
+                  <div className="lg:pr-6">
                     <p className="text-2xl sm:text-3xl font-bold text-slate-900 font-mono tabular-nums">
                       {galleryMetrics.totalWorks.toLocaleString('id-ID')}
                     </p>
@@ -691,7 +822,7 @@ function AppContent() {
                       Karya MPI Terkurasi
                     </p>
                   </div>
-                  <div>
+                  <div className="lg:px-6">
                     <p className="text-2xl sm:text-3xl font-bold text-slate-900 font-mono tabular-nums">
                       {galleryMetrics.totalSchools.toLocaleString('id-ID')}
                     </p>
@@ -699,7 +830,7 @@ function AppContent() {
                       Sekolah & Instansi Asal
                     </p>
                   </div>
-                  <div>
+                  <div className="lg:px-6">
                     <p className="text-2xl sm:text-3xl font-bold text-slate-900 font-mono tabular-nums">
                       {galleryMetrics.activeCategories.toLocaleString('id-ID')}
                     </p>
@@ -707,7 +838,7 @@ function AppContent() {
                       Rumpun Mata Pelajaran
                     </p>
                   </div>
-                  <div>
+                  <div className="lg:pl-6">
                     <p className="text-2xl sm:text-3xl font-bold text-blue-700 font-mono tabular-nums">
                       {galleryMetrics.totalClicks.toLocaleString('id-ID')}
                     </p>
@@ -718,6 +849,36 @@ function AppContent() {
                 </div>
               </div>
             </section>
+
+            {/* DYNAMIC SUBJECT SHOWCASE MARQUEE RIBBON */}
+            <div className="bg-slate-900 text-slate-200 border-b border-slate-800 overflow-hidden marquee-container">
+              <div className="animate-mpi-marquee py-3">
+                {[0, 1].map((dupIndex) => (
+                  <div key={dupIndex} className="flex items-center gap-8 pr-8 shrink-0">
+                    {MARQUEE_TOPICS.map((topic) => (
+                      <button
+                        key={`${dupIndex}-${topic.label}`}
+                        type="button"
+                        onClick={() => {
+                          if (topic.category) {
+                            setSelectedCategory(topic.category);
+                          } else {
+                            setSelectedCategory('Semua');
+                          }
+                          navigateToSection('katalog');
+                        }}
+                        className="inline-flex items-center gap-8 text-xs font-medium text-slate-300 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <span>{topic.label}</span>
+                        <span aria-hidden="true" className="text-blue-400/70">
+                          ·
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
 
             {/* PORTFOLIO CATALOG SECTION */}
             <section id="katalog" className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-12 md:py-16">
@@ -731,12 +892,15 @@ function AppContent() {
                   </p>
                 </div>
                 <div className="text-xs font-mono tabular-nums text-slate-500">
-                  Menampilkan {filteredWorks.length} dari {mergedWorks.length} karya
+                  Menampilkan {displayedWorks.length} dari {filteredWorks.length} karya
+                  {filteredWorks.length !== mergedWorks.length && (
+                    <span> (total {mergedWorks.length})</span>
+                  )}
                 </div>
               </div>
 
               {/* Quick Search & Sort Bar */}
-              <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 mb-6 space-y-4">
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 mb-7 space-y-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
                 <div className="flex flex-col md:flex-row gap-3">
                   <div className="relative flex-1">
                     <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -745,50 +909,68 @@ function AppContent() {
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Pencarian cepat: judul karya, nama pembuat, asal sekolah, atau label..."
-                      className="w-full pl-10 pr-10 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700 focus:bg-white"
+                      className="w-full pl-10 pr-10 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700/20 focus:border-blue-700 focus:bg-white transition-colors"
                     />
                     {searchQuery && (
                       <button
                         type="button"
                         onClick={() => setSearchQuery('')}
                         aria-label="Hapus pencarian"
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
                       >
                         <X className="w-4 h-4" />
                       </button>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-3 shrink-0">
+                  <div className="flex items-center gap-2.5 shrink-0">
                     <select
                       value={sortBy}
                       onChange={(e) => setSortBy(e.target.value as GallerySort)}
                       aria-label="Urutkan katalog"
-                      className="px-3.5 py-2.5 text-xs font-medium bg-slate-50 border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-700"
+                      className="px-3.5 py-2.5 text-xs font-medium bg-slate-50 border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20 focus:border-blue-700 cursor-pointer"
                     >
                       <option value="newest">Urutkan: Terbaru</option>
                       <option value="popular">Urutkan: Terpopuler</option>
                       <option value="title">Urutkan: Judul A–Z</option>
                     </select>
+
+                    {hasActiveFilters && (
+                      <button
+                        type="button"
+                        onClick={handleResetFilters}
+                        className="px-3 py-2.5 text-xs font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    )}
                   </div>
                 </div>
 
-                {/* Category Filter Segmented Controls */}
+                {/* Category Filter Segmented Controls with Live Counts */}
                 <div id="kategori-bar" className="flex flex-wrap items-center gap-1.5 pt-1">
                   {(['Semua', ...MPI_CATEGORIES] as const).map((cat) => {
                     const active = selectedCategory === cat;
+                    const count = categoryCounts[cat] ?? 0;
                     return (
                       <button
                         key={cat}
                         type="button"
                         onClick={() => setSelectedCategory(cat)}
-                        className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                        className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                           active
-                            ? 'bg-blue-700 text-white'
-                            : 'bg-slate-100 text-slate-600 hover:text-slate-900 hover:bg-slate-200'
+                            ? 'bg-blue-700 text-white shadow-2xs'
+                            : 'bg-slate-100 text-slate-600 hover:text-slate-900 hover:bg-slate-200/80'
                         }`}
                       >
-                        {cat}
+                        <span>{cat}</span>
+                        <span
+                          className={`font-mono tabular-nums text-[11px] ${
+                            active ? 'text-blue-100' : 'text-slate-400'
+                          }`}
+                        >
+                          {count}
+                        </span>
                       </button>
                     );
                   })}
@@ -797,7 +979,7 @@ function AppContent() {
                     <button
                       type="button"
                       onClick={() => setSelectedLabel(null)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg ml-auto transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg ml-auto transition-colors whitespace-nowrap cursor-pointer"
                     >
                       <span>Label: #{selectedLabel}</span>
                       <X className="w-3.5 h-3.5" />
@@ -808,13 +990,13 @@ function AppContent() {
 
               {/* Gallery Grid */}
               {isLoadingWorks || isLoadingPresetCsv ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
-                  {[1, 2, 3].map((idx) => (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-7">
+                  {[1, 2, 3, 4, 5, 6].map((idx) => (
                     <div
                       key={idx}
                       className="bg-white border border-slate-200 rounded-2xl overflow-hidden animate-pulse"
                     >
-                      <div className="aspect-[4/3] bg-slate-200" />
+                      <div className="aspect-[4/3] bg-slate-200/80" />
                       <div className="p-6 space-y-3">
                         <div className="h-3 w-1/3 bg-slate-200 rounded" />
                         <div className="h-5 w-4/5 bg-slate-200 rounded" />
@@ -825,7 +1007,7 @@ function AppContent() {
                   ))}
                 </div>
               ) : filteredWorks.length === 0 ? (
-                <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center">
+                <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
                   <h3 className="text-base font-bold text-slate-900 mb-1">
                     Belum Ada Karya yang Sesuai Pencarian
                   </h3>
@@ -835,28 +1017,53 @@ function AppContent() {
                   <button
                     type="button"
                     onClick={handleResetFilters}
-                    className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors"
+                    className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors cursor-pointer"
                   >
                     Tampilkan Semua Karya
                   </button>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
-                  {filteredWorks.map((work) => (
-                    <WorkCard
-                      key={work.id}
-                      work={work}
-                      isAdmin={isAdmin}
-                      starterComments={starterComments[work.id] ?? []}
-                      onAddStarterComment={handleAddStarterComment}
-                      onDeleteStarterComment={handleDeleteStarterComment}
-                      onNotify={showToast}
-                      onZoom={(w) => setZoomWork(w)}
-                      onOpenApp={handleOpenApp}
-                      onSelectLabel={(lbl) => setSelectedLabel(lbl)}
-                    />
-                  ))}
-                </div>
+                <>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-7">
+                    {displayedWorks.map((work) => (
+                      <WorkCard
+                        key={work.id}
+                        work={work}
+                        isAdmin={isAdmin}
+                        starterComments={starterComments[work.id] ?? []}
+                        onAddStarterComment={handleAddStarterComment}
+                        onDeleteStarterComment={handleDeleteStarterComment}
+                        onNotify={showToast}
+                        onZoom={(w) => setZoomWork(w)}
+                        onOpenApp={handleOpenApp}
+                        onSelectLabel={(lbl) => setSelectedLabel(lbl)}
+                      />
+                    ))}
+                  </div>
+
+                  {/* Progressive Load More Controls */}
+                  {hasMoreWorks && (
+                    <div className="mt-10 pt-8 border-t border-slate-200/80 flex flex-col sm:flex-row items-center justify-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setVisibleCount((prev) => prev + INITIAL_PAGE_SIZE)}
+                        className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <ChevronDown className="w-4 h-4" />
+                        <span>
+                          Tampilkan Lebih Banyak ({Math.min(INITIAL_PAGE_SIZE, remainingWorksCount)} dari {remainingWorksCount} sisa)
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setVisibleCount(filteredWorks.length)}
+                        className="px-4 py-2.5 text-xs font-medium text-slate-700 hover:text-slate-900 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        Tampilkan Semua ({filteredWorks.length})
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </section>
           </>
@@ -865,33 +1072,32 @@ function AppContent() {
 
       {/* Quiet Editorial Footer */}
       <footer className="bg-white border-t border-slate-200">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
-          <p>Galeri Portofolio MPI · Katalog Hasil Pelatihan Pembuatan Media Pembelajaran Interaktif</p>
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-7 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
+          <div className="flex items-center gap-2.5">
+            <span className="w-5 h-5 rounded-md bg-blue-700 text-white flex items-center justify-center shrink-0">
+              <Layers className="w-3 h-3" />
+            </span>
+            <p>Galeri Portofolio MPI · Katalog Karya Guru SMP Kabupaten Jember</p>
+          </div>
           <div className="flex items-center gap-6">
             <button
               type="button"
               onClick={() => navigateToSection('katalog')}
-              className="hover:text-slate-900 transition-colors"
+              className="hover:text-slate-900 transition-colors cursor-pointer"
             >
               Katalog Karya
             </button>
             <button
               type="button"
-              onClick={() => {
-                setViewMode('submit');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="hover:text-slate-900 transition-colors"
+              onClick={() => switchViewMode('submit')}
+              className="hover:text-slate-900 transition-colors cursor-pointer"
             >
               Unggah Karya
             </button>
             <button
               type="button"
-              onClick={() => {
-                setViewMode('admin');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="hover:text-slate-900 transition-colors"
+              onClick={() => switchViewMode('admin')}
+              className="hover:text-slate-900 transition-colors cursor-pointer"
             >
               Dashboard Admin
             </button>
@@ -915,7 +1121,7 @@ function AppContent() {
       {toast && (
         <div
           role="status"
-          className={`fixed bottom-5 right-5 z-50 max-w-sm bg-white border rounded-xl px-4 py-3 shadow-lg flex items-start gap-3 text-xs ${
+          className={`fixed bottom-5 right-5 z-50 max-w-sm bg-white border rounded-xl px-4 py-3 shadow-lg flex items-start gap-3 text-xs animate-mpi-enter ${
             toast.type === 'success'
               ? 'border-emerald-200 text-emerald-900'
               : toast.type === 'error'
@@ -935,7 +1141,7 @@ function AppContent() {
             type="button"
             onClick={() => setToast(null)}
             aria-label="Tutup notifikasi"
-            className="text-slate-400 hover:text-slate-700 shrink-0"
+            className="text-slate-400 hover:text-slate-700 shrink-0 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>

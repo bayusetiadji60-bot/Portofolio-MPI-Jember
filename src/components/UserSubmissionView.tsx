@@ -222,9 +222,9 @@ export const UserSubmissionView: React.FC<UserSubmissionViewProps> = ({
   // Gate 1: User not signed in yet
   if (!user) {
     return (
-      <section className="max-w-xl mx-auto px-6 py-16 md:py-20">
-        <div className="bg-white border border-slate-200 rounded-2xl p-8 md:p-10 text-center">
-          <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center mx-auto mb-5">
+      <section className="max-w-xl mx-auto px-6 py-16 md:py-20 animate-mpi-enter">
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 md:p-10 text-center shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+          <div className="w-12 h-12 rounded-xl bg-blue-50 border border-blue-100 text-blue-700 flex items-center justify-center mx-auto mb-5">
             <Upload className="w-6 h-6" />
           </div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight mb-2">
@@ -297,7 +297,7 @@ export const UserSubmissionView: React.FC<UserSubmissionViewProps> = ({
         {/* Left: Upload / Edit Form */}
         <form
           onSubmit={handleSubmit}
-          className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 md:p-8 space-y-5"
+          className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 md:p-8 space-y-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]"
         >
           <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-100">
             <div>
@@ -532,7 +532,7 @@ export const UserSubmissionView: React.FC<UserSubmissionViewProps> = ({
 
         {/* Right: Live Preview & User's Own Works */}
         <div className="lg:col-span-5 space-y-6">
-          <div className="bg-white border border-slate-200 rounded-2xl p-6">
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
             <h3 className="text-sm font-bold text-slate-900 mb-3">
               Pratinjau Kartu Galeri
             </h3>
@@ -554,7 +554,7 @@ export const UserSubmissionView: React.FC<UserSubmissionViewProps> = ({
             </p>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-2xl p-6">
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
             <div className="flex items-center justify-between gap-2 pb-3 mb-4 border-b border-slate-100">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">

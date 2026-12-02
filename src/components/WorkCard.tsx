@@ -47,14 +47,14 @@ export const WorkCard: React.FC<WorkCardProps> = ({
   const safeAppUrl = sanitizeExternalUrl(work.appUrl);
 
   return (
-    <article className="bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col transition-transform duration-150 ease-out hover:-translate-y-0.5">
+    <article className="bg-white border border-slate-200 hover:border-slate-300 rounded-2xl overflow-hidden flex flex-col shadow-[0_1px_3px_rgba(15,23,42,0.04)] hover:shadow-[0_14px_30px_-10px_rgba(15,23,42,0.12)] transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-1">
       {/* 4:3 Preview Thumbnail with Zoom Trigger */}
-      <div className="relative aspect-[4/3] bg-slate-100 overflow-hidden border-b border-slate-200 group">
+      <div className="relative aspect-[4/3] bg-slate-100 overflow-hidden border-b border-slate-200/80 group">
         <button
           type="button"
           onClick={() => onZoom(work)}
-          aria-label={`Perbesar gambar pratinjau ${work.title}`}
-          className="w-full h-full block text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700"
+          aria-label={`Perbesar pratinjau ${work.title}`}
+          className="w-full h-full block text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 cursor-pointer"
         >
           <WorkPreviewImage
             src={work.previewImageUrl}
@@ -62,12 +62,12 @@ export const WorkCard: React.FC<WorkCardProps> = ({
             alt={`Pratinjau aplikasi ${work.title}`}
             title={work.title}
             category={work.category}
-            className="transition-transform duration-200 ease-out group-hover:scale-[1.02]"
+            className="transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
           />
-          <span className="absolute inset-0 bg-slate-950/0 group-hover:bg-slate-950/20 transition-colors duration-150" />
-          <span className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-950/80 rounded-lg opacity-90 group-hover:opacity-100 transition-opacity whitespace-nowrap">
+          <span className="absolute inset-0 bg-slate-950/0 group-hover:bg-slate-950/15 transition-colors duration-200" />
+          <span className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-950/80 backdrop-blur-xs rounded-lg opacity-90 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 transition-opacity duration-150 whitespace-nowrap">
             <ZoomIn className="w-3.5 h-3.5" />
-            <span>Perbesar</span>
+            <span>Detail &amp; Perbesar</span>
           </span>
         </button>
       </div>
@@ -82,7 +82,13 @@ export const WorkCard: React.FC<WorkCardProps> = ({
         </div>
 
         <h3 className="text-lg font-bold text-slate-900 tracking-tight text-balance leading-snug mb-1.5">
-          {work.title}
+          <button
+            type="button"
+            onClick={() => onZoom(work)}
+            className="text-left hover:text-blue-700 transition-colors cursor-pointer"
+          >
+            {work.title}
+          </button>
         </h3>
 
         <p className="text-xs font-medium text-slate-600 mb-3">
@@ -102,7 +108,7 @@ export const WorkCard: React.FC<WorkCardProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectLabel?.(label)}
-                  className="hover:text-blue-700 transition-colors text-left"
+                  className="hover:text-blue-700 transition-colors text-left cursor-pointer"
                 >
                   #{label}
                 </button>
@@ -113,7 +119,7 @@ export const WorkCard: React.FC<WorkCardProps> = ({
 
         {/* Footer: Click Analytics, Comment Toggle & Direct App Link */}
         <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-3 text-xs text-slate-500 min-w-0">
+          <div className="flex items-center gap-2.5 text-xs text-slate-500 min-w-0">
             <span className="font-mono tabular-nums whitespace-nowrap shrink-0">
               {work.clicks.toLocaleString('id-ID')} klik
             </span>
@@ -122,7 +128,9 @@ export const WorkCard: React.FC<WorkCardProps> = ({
               type="button"
               onClick={() => setIsCommentsOpen((prev) => !prev)}
               aria-expanded={isCommentsOpen}
-              className="inline-flex items-center gap-1 font-medium text-slate-600 hover:text-blue-700 transition-colors whitespace-nowrap shrink-0"
+              className={`inline-flex items-center gap-1 font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                isCommentsOpen ? 'text-blue-700' : 'text-slate-600 hover:text-blue-700'
+              }`}
             >
               <MessageSquare className="w-3.5 h-3.5" />
               <span className="font-mono tabular-nums">{comments.length}</span>
@@ -141,10 +149,10 @@ export const WorkCard: React.FC<WorkCardProps> = ({
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => onOpenApp(work)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="group/btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               <span>Buka Aplikasi</span>
-              <ExternalLink className="w-3.5 h-3.5" />
+              <ExternalLink className="w-3.5 h-3.5 transition-transform duration-150 group-hover/btn:translate-x-0.5 group-hover/btn:-translate-y-0.5" />
             </a>
           ) : (
             <span className="text-xs text-slate-400 whitespace-nowrap">Tautan belum tersedia</span>
@@ -153,9 +161,9 @@ export const WorkCard: React.FC<WorkCardProps> = ({
 
         {/* Inline Public Feedback & Appreciation Drawer */}
         {isCommentsOpen && (
-          <div className="mt-4 pt-4 border-t border-slate-200">
+          <div className="mt-4 -mx-5 sm:-mx-6 -mb-5 sm:-mb-6 px-5 sm:px-6 py-4 bg-slate-50/85 border-t border-slate-200/90 animate-mpi-enter">
             <p className="text-xs font-semibold text-slate-800 mb-3">
-              Komentar & Apresiasi Pengunjung
+              Komentar &amp; Apresiasi Pengunjung
             </p>
             <WorkCommentsSection
               workId={work.id}

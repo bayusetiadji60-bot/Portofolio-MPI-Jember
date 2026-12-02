@@ -117,14 +117,14 @@ export const ImageZoomModal: React.FC<ImageZoomModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4 md:p-8"
+      className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4 md:p-8"
       role="dialog"
       aria-modal="true"
       aria-labelledby="zoom-modal-title"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-6xl bg-white rounded-2xl overflow-hidden border border-slate-200 shadow-2xl grid grid-cols-1 lg:grid-cols-12 max-h-[92vh]"
+        className="w-full max-w-6xl bg-white rounded-2xl overflow-hidden border border-slate-200 shadow-2xl grid grid-cols-1 lg:grid-cols-12 max-h-[92vh] animate-mpi-enter"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Left/Main Viewport: Interactive Zoomable Image */}
