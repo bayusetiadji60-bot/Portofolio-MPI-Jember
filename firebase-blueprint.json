@@ -169,7 +169,7 @@
   "firestore": {
     "/works/{workId}": {
       "schema": { "$ref": "#/entities/MpiWork" },
-      "description": "Koleksi publik karya MPI hasil pelatihan (baca publik, tulis khusus admin)"
+      "description": "Koleksi publik karya MPI hasil pelatihan (baca publik; pengguna terautentikasi dapat membuat, menyunting, dan menghapus karyanya sendiri; admin memiliki kontrol penuh)"
     },
     "/works/{workId}/comments/{commentId}": {
       "schema": { "$ref": "#/entities/WorkComment" },

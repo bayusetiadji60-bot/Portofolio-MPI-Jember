@@ -21,8 +21,9 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { WorkCard } from './components/WorkCard';
 import { ImageZoomModal } from './components/ImageZoomModal';
 import { AdminDashboard } from './components/AdminDashboard';
+import { UserSubmissionView } from './components/UserSubmissionView';
 
-type ViewMode = 'gallery' | 'admin';
+type ViewMode = 'gallery' | 'submit' | 'admin';
 type GallerySort = 'newest' | 'popular' | 'title';
 
 interface ToastState {
@@ -385,7 +386,7 @@ function AppContent() {
   const handleSignOut = async () => {
     setAuthError(null);
     await signOut(auth);
-    showToast('info', 'Anda telah keluar dari sesi administrator.');
+    showToast('info', 'Anda telah keluar dari sesi akun Google.');
   };
 
   const handleResetFilters = () => {
@@ -446,6 +447,18 @@ function AppContent() {
             >
               Kategori
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('submit');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 ${
+                viewMode === 'submit' ? 'text-blue-700 font-semibold' : ''
+              }`}
+            >
+              Unggah Karya
+            </button>
             {viewMode === 'admin' && (
               <button
                 type="button"
@@ -487,7 +500,17 @@ function AppContent() {
 
       {/* Main Content */}
       <main className="flex-1">
-        {viewMode === 'admin' ? (
+        {viewMode === 'submit' ? (
+          <UserSubmissionView
+            user={user}
+            authError={authError}
+            works={mergedWorks}
+            onSignIn={handleSignIn}
+            onSignOut={handleSignOut}
+            onNotify={showToast}
+            onExit={() => setViewMode('gallery')}
+          />
+        ) : viewMode === 'admin' ? (
           <>
             <AdminDashboard
               user={user}
@@ -574,10 +597,13 @@ function AppContent() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setViewMode('admin')}
+                        onClick={() => {
+                          setViewMode('submit');
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
                         className="px-5 py-3 text-sm font-semibold text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
                       >
-                        Kelola Karya Admin
+                        Unggah Karya Saya
                       </button>
                     </div>
                   </div>
@@ -848,6 +874,16 @@ function AppContent() {
               className="hover:text-slate-900 transition-colors"
             >
               Katalog Karya
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('submit');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="hover:text-slate-900 transition-colors"
+            >
+              Unggah Karya
             </button>
             <button
               type="button"

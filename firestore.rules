@@ -132,16 +132,17 @@ service cloud.firestore {
       allow get: if isValidId(workId);
       allow list: if true;
 
-      allow create: if isAdmin() &&
+      allow create: if isSignedIn() &&
         isValidId(workId) &&
         isValidMpiWork(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
 
-      allow update: if isAdmin() &&
+      allow update: if isSignedIn() &&
         isValidId(workId) &&
         isValidMpiWork(incoming()) &&
+        (isAdmin() || existing().createdByUid == request.auth.uid) &&
         incoming().createdAt == existing().createdAt &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().updatedAt == request.time &&
@@ -158,7 +159,8 @@ service cloud.firestore {
           'updatedAt'
         ]);
 
-      allow delete: if isAdmin() && isValidId(workId);
+      allow delete: if (isAdmin() || (isSignedIn() && existing().createdByUid == request.auth.uid)) &&
+        isValidId(workId);
 
       // /works/{workId}/comments/{commentId}
       match /comments/{commentId} {
@@ -172,7 +174,9 @@ service cloud.firestore {
           exists(/databases/$(database)/documents/works/$(workId));
 
         allow update: if false;
-        allow delete: if isAdmin() && isValidId(workId) && isValidId(commentId);
+        allow delete: if (isAdmin() || (isSignedIn() && get(/databases/$(database)/documents/works/$(workId)).data.createdByUid == request.auth.uid)) &&
+          isValidId(workId) &&
+          isValidId(commentId);
       }
     }
 
@@ -185,6 +189,7 @@ service cloud.firestore {
         isValidWorkStats(incoming(), workId) &&
         incoming().lastClickedAt == request.time &&
         existsAfter(/databases/$(database)/documents/works/$(workId)) && (
+          (isSignedIn() && incoming().clicks == 0 && getAfter(/databases/$(database)/documents/works/$(workId)).data.createdByUid == request.auth.uid) ||
           (isAdmin() && incoming().clicks == 0) ||
           (incoming().clicks == 1)
         );
@@ -198,7 +203,8 @@ service cloud.firestore {
           incoming().clicks == existing().clicks + 1
         );
 
-      allow delete: if isAdmin() && isValidId(workId);
+      allow delete: if (isAdmin() || (isSignedIn() && get(/databases/$(database)/documents/works/$(workId)).data.createdByUid == request.auth.uid)) &&
+        isValidId(workId);
     }
 
     // /admins/{adminEmail} locked (single-admin policy)
