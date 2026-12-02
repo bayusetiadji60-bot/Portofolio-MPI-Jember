@@ -187,21 +187,52 @@ function AppContent() {
 
   const hasCloudWorks = cloudWorks.length > 0;
 
-  // Merge works with stats (auto-populate from attached CSV if cloud DB has no entries yet)
+  const getWorkSignature = (item: { creatorName: string; appUrl: string }) =>
+    `${item.creatorName.trim().toLowerCase()}||${item.appUrl.trim().toLowerCase()}`;
+
+  // Merge Cloud Firestore works with unsynced CSV works so manual additions never hide existing works
   const mergedWorks: MpiWorkWithStats[] = useMemo(() => {
-    if (hasCloudWorks) {
-      return cloudWorks.map((work) => {
-        const stat = statsMap[work.id];
-        return {
-          ...work,
-          clicks: stat?.clicks ?? 0,
-          lastClickedAt: stat?.lastClickedAt ?? null,
-        };
-      });
+    const cloudItems: MpiWorkWithStats[] = cloudWorks.map((work) => {
+      const stat = statsMap[work.id];
+      return {
+        ...work,
+        clicks: stat?.clicks ?? 0,
+        lastClickedAt: stat?.lastClickedAt ?? null,
+      };
+    });
+
+    if (csvStarterWorks && csvStarterWorks.length > 0) {
+      const cloudSignatures = new Set(cloudItems.map(getWorkSignature));
+      const matchedCsvCount = csvStarterWorks.filter((item) =>
+        cloudSignatures.has(getWorkSignature(item))
+      ).length;
+
+      // Once the CSV dataset is bulk-synced to Cloud Firestore (>= 10 matched entries), Cloud becomes sole source of truth
+      if (matchedCsvCount < 10) {
+        const remainingCsvItems: MpiWorkWithStats[] = csvStarterWorks
+          .filter(
+            (item) =>
+              !hiddenStarterIds.includes(item.id) &&
+              !cloudSignatures.has(getWorkSignature(item))
+          )
+          .map((item) => ({
+            ...item,
+            createdAt: null,
+            updatedAt: null,
+            lastClickedAt: null,
+            clicks: Math.max(0, item.clicks + (starterClicks[item.id] ?? 0)),
+          }));
+        return [...cloudItems, ...remainingCsvItems];
+      }
+
+      return cloudItems;
     }
 
-    const fallbackList = csvStarterWorks && csvStarterWorks.length > 0 ? csvStarterWorks : STARTER_MPI_WORKS;
-    return fallbackList.filter((item) => !hiddenStarterIds.includes(item.id)).map((item) => ({
+    if (hasCloudWorks) {
+      return cloudItems;
+    }
+
+    return STARTER_MPI_WORKS.filter((item) => !hiddenStarterIds.includes(item.id)).map((item) => ({
       ...item,
       createdAt: null,
       updatedAt: null,
@@ -300,6 +331,17 @@ function AppContent() {
       }
       return next;
     });
+  };
+
+  const handleCloudWorksDeleted = (deletedItems: MpiWorkWithStats[]) => {
+    if (!csvStarterWorks || deletedItems.length === 0) return;
+    const deletedSigs = new Set(deletedItems.map(getWorkSignature));
+    const matchingStarterIds = csvStarterWorks
+      .filter((item) => deletedSigs.has(getWorkSignature(item)))
+      .map((item) => item.id);
+    if (matchingStarterIds.length > 0) {
+      handleDeleteStarterWorks(matchingStarterIds);
+    }
   };
 
   const handleAddStarterComment = (workId: string, comment: WorkComment) => {
@@ -459,6 +501,7 @@ function AppContent() {
               onResetStarterClicks={handleResetStarterClicks}
               onDeleteStarterWork={handleDeleteStarterWork}
               onDeleteStarterWorks={handleDeleteStarterWorks}
+              onCloudWorksDeleted={handleCloudWorksDeleted}
               onNotify={showToast}
               onExitAdmin={() => setViewMode('gallery')}
             />
@@ -738,7 +781,7 @@ function AppContent() {
               </div>
 
               {/* Gallery Grid */}
-              {isLoadingWorks || (!hasCloudWorks && isLoadingPresetCsv) ? (
+              {isLoadingWorks || isLoadingPresetCsv ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
                   {[1, 2, 3].map((idx) => (
                     <div

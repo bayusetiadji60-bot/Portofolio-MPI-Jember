@@ -58,6 +58,7 @@ interface AdminDashboardProps {
   onResetStarterClicks: (workId: string) => void;
   onDeleteStarterWork: (workId: string) => void;
   onDeleteStarterWorks: (workIds: string[]) => void;
+  onCloudWorksDeleted: (deletedWorks: MpiWorkWithStats[]) => void;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
   onExitAdmin: () => void;
 }
@@ -81,6 +82,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onResetStarterClicks,
   onDeleteStarterWork,
   onDeleteStarterWorks,
+  onCloudWorksDeleted,
   onNotify,
   onExitAdmin,
 }) => {
@@ -301,23 +303,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       if (editingId) {
         await updateWork(editingId, payload);
         onNotify('success', 'Perubahan karya MPI berhasil disimpan.');
-      } else if (editingStarterId && !hasCloudWorks) {
-        const migratedPayloads: WorkPayloadInput[] = works.map((w) =>
-          w.id === editingStarterId
-            ? payload
-            : {
-                title: w.title,
-                creatorName: w.creatorName,
-                schoolName: w.schoolName,
-                description: w.description,
-                category: w.category,
-                autoLabels: w.autoLabels,
-                previewImageUrl: w.previewImageUrl,
-                originalDriveUrl: w.originalDriveUrl || '',
-                appUrl: w.appUrl,
-              }
-        );
-        await bulkImportWorks(migratedPayloads, user.uid);
+      } else if (editingStarterId) {
+        await createWork(payload, user.uid);
+        onDeleteStarterWork(editingStarterId);
         onNotify('success', 'Perubahan karya berhasil disimpan ke Cloud Firestore.');
       } else {
         await createWork(payload, user.uid);
@@ -341,6 +329,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         onNotify('success', `Karya "${deleteTarget.title}" dihapus dari daftar.`);
       } else {
         await deleteWork(deleteTarget.id);
+        onCloudWorksDeleted([deleteTarget]);
         onNotify('success', `Karya "${deleteTarget.title}" berhasil dihapus.`);
       }
       setSelectedIds((prev) => prev.filter((id) => id !== deleteTarget.id));
@@ -380,13 +369,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setIsBulkDeleting(true);
     try {
       const starterIds = selectedWorks.filter((w) => w.isStarterPreview).map((w) => w.id);
-      const cloudIds = selectedWorks.filter((w) => !w.isStarterPreview).map((w) => w.id);
+      const cloudWorksToDelete = selectedWorks.filter((w) => !w.isStarterPreview);
+      const cloudIds = cloudWorksToDelete.map((w) => w.id);
 
       if (starterIds.length > 0) {
         onDeleteStarterWorks(starterIds);
       }
       if (cloudIds.length > 0) {
         await bulkDeleteWorks(cloudIds);
+        onCloudWorksDeleted(cloudWorksToDelete);
       }
 
       onNotify('success', `${selectedWorks.length} karya MPI berhasil dihapus permanen.`);
@@ -466,11 +457,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const pendingStarterWorks = useMemo(
+    () => works.filter((w) => w.isStarterPreview),
+    [works]
+  );
+
   const handleSeedStarterWorks = async () => {
     if (!user) return;
+    const sourceWorks = pendingStarterWorks.length > 0 ? pendingStarterWorks : !hasCloudWorks ? STARTER_MPI_WORKS : [];
+    if (sourceWorks.length === 0) return;
     setIsSeedingStarter(true);
     try {
-      const sourceWorks = works.length > 0 ? works : STARTER_MPI_WORKS;
       const payloads: WorkPayloadInput[] = sourceWorks.map((w) => ({
         title: w.title,
         creatorName: w.creatorName,
@@ -632,15 +629,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       </div>
 
-      {/* Starter Seed Banner if Cloud DB is still empty */}
-      {!hasCloudWorks && (
+      {/* Starter Seed Banner if there are unsynced starter/CSV works */}
+      {pendingStarterWorks.length > 0 && (
         <div className="mb-8 bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h2 className="text-sm font-bold text-slate-900 mb-1">
-              Database Cloud Firestore Masih Kosong
+              {hasCloudWorks
+                ? `${pendingStarterWorks.length} Karya CSV Belum Disimpan ke Cloud`
+                : 'Database Cloud Firestore Masih Kosong'}
             </h2>
             <p className="text-xs text-slate-600">
-              Saat ini galeri publik menampilkan {works.length} karya otomatis dari data CSV pelatihan. Simpan ke Cloud Firestore agar pelacakan klik dan komentar tersimpan permanen.
+              Saat ini galeri publik menampilkan {pendingStarterWorks.length} karya otomatis dari data CSV pelatihan yang belum tersimpan di Cloud Firestore. Simpan ke Cloud Firestore agar pelacakan klik dan komentar tersimpan permanen.
             </p>
           </div>
           <button
@@ -649,7 +648,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             disabled={isSeedingStarter}
             className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
-            {isSeedingStarter ? 'Menyimpan...' : `Simpan ${works.length} Karya ke Cloud`}
+            {isSeedingStarter ? 'Menyimpan...' : `Simpan ${pendingStarterWorks.length} Karya ke Cloud`}
           </button>
         </div>
       )}
